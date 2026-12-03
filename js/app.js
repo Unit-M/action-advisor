@@ -257,6 +257,10 @@ function render() {
     <div class="kpi"><span>${term("cash", t("cash"))}</span><b>${money(viewCash(), s.settings.baseCurrency)}</b></div>
     ${statusHtml}`;
   $("#refresh").disabled = busy;
+  // Réglages : seulement les réglages (pas de comptes, de montants ni de bouton +)
+  const inSettings = view.tab === "settings";
+  $("#summary").hidden = inSettings;
+  $("#add-btn").hidden = inSettings;
 
   if (view.tab === "portfolio") { app.innerHTML = renderPortfolio(data); drawPortfolio(); }
   else if (view.tab === "signals") app.innerHTML = renderSignals(data);

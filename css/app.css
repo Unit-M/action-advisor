@@ -282,3 +282,4 @@ table.ind td:nth-child(odd) { color: var(--muted); }
 .autocash.big b { font-size: 26px; }
 #add .btn.bad { width: 100%; margin-top: 16px; }
 button.icon#acc-btn { font-size: 18px; }
+.summary[hidden], button.icon[hidden] { display: none !important; }
