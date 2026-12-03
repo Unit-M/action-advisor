@@ -693,7 +693,7 @@ function plotPortfolio(pts, hideCost = false) {
   const X = (i) => (i / (n - 1)) * W, Y = (v) => H - 6 - ((v - min) / span) * (H - 12);
   const line = (key) => pts.map((p, i) => `${X(i).toFixed(1)},${Y(p[key]).toFixed(1)}`).join(" ");
   const last = pts[n - 1];
-  const up = intraday ? sum.pnl >= 0 : last.value >= last.cost;
+  const up = last.cost != null ? last.value >= last.cost : sum.pnl >= 0;
   const fill = `M0,${H} ` + pts.map((p, i) => `L${X(i).toFixed(1)},${Y(p.value).toFixed(1)}`).join(" ") + ` L${W},${H} Z`;
   area.innerHTML = `<svg class="chart ${up ? "up" : "down"}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
       <path class="fill" d="${fill}"/>${intraday ? "" : `<polyline class="inv" points="${line("cost")}"/>`}<polyline class="price" points="${line("value")}"/>
@@ -702,9 +702,10 @@ function plotPortfolio(pts, hideCost = false) {
   const show = (i) => {
     // écart avec la ligne pointillée « investi » à cette date (ce que l'œil compare sur la courbe) ;
     // 1 jour (pas de ligne investi) : variation depuis le début de la journée
-    const p = pts[i], d = intraday ? p.pnl - pts[0].pnl : p.value - p.cost;
+    // 1 jour : la ligne n'est pas dessinée (elle écraserait les petites variations de la journée), mais l'écart est affiché pareil
+    const p = pts[i], d = p.cost != null ? p.value - p.cost : p.pnl - pts[0].pnl;
     $("#pf-val").textContent = money(p.value, base);
-    const c = $("#pf-chg"); c.textContent = `${sign(d)}${money(d, base)}${intraday ? "" : " " + t("vsInvested")}`; c.className = tone(d);
+    const c = $("#pf-chg"); c.textContent = `${sign(d)}${money(d, base)}${p.cost != null ? " " + t("vsInvested") : ""}`; c.className = tone(d);
     $("#pf-date").textContent = p.label || new Date(p.date + "T12:00:00").toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
   };
   show(n - 1);
