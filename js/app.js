@@ -687,17 +687,26 @@ function plotPortfolio(pts, hideCost = false) {
   if (pts.length < 2) { area.innerHTML = `<div class="chart-msg muted">${t(pfLoading ? "loading" : "pricesNotLoaded")}</div>`; return; }
   const sum = summarize(pts);
   const W = 340, H = 150, n = pts.length;
-  const intraday = hideCost; // 1 jour : la ligne « investi » écraserait la courbe
-  const vals = pts.flatMap((p) => (intraday ? [p.value] : [p.value, p.cost]));
+  const intraday = hideCost;
+  // 1 jour : la ligne « investi » est souvent loin de la valeur ; l'inclure dans l'échelle aplatirait la courbe.
+  // Si elle est loin, on la dessine collée au bord (haut ou bas) avec son montant, sans changer l'échelle.
+  const hasCost = pts.every((p) => p.cost != null);
+  const vMin = Math.min(...pts.map((p) => p.value)), vMax = Math.max(...pts.map((p) => p.value));
+  const cMin = hasCost ? Math.min(...pts.map((p) => p.cost)) : 0, cMax = hasCost ? Math.max(...pts.map((p) => p.cost)) : 0;
+  const vSpan = vMax - vMin || Math.abs(vMax) * 0.01 || 1;
+  const pinned = intraday && hasCost && (cMin < vMin - vSpan || cMax > vMax + vSpan);
+  const vals = pts.flatMap((p) => (hasCost && !pinned ? [p.value, p.cost] : [p.value]));
   const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
   const X = (i) => (i / (n - 1)) * W, Y = (v) => H - 6 - ((v - min) / span) * (H - 12);
-  const line = (key) => pts.map((p, i) => `${X(i).toFixed(1)},${Y(p[key]).toFixed(1)}`).join(" ");
+  const pinY = cMax < vMin ? H - 2 : 2;
+  const line = (key) => pts.map((p, i) => `${X(i).toFixed(1)},${(key === "cost" && pinned ? pinY : Y(p[key])).toFixed(1)}`).join(" ");
   const last = pts[n - 1];
   const up = last.cost != null ? last.value >= last.cost : sum.pnl >= 0;
   const fill = `M0,${H} ` + pts.map((p, i) => `L${X(i).toFixed(1)},${Y(p.value).toFixed(1)}`).join(" ") + ` L${W},${H} Z`;
   area.innerHTML = `<svg class="chart ${up ? "up" : "down"}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-      <path class="fill" d="${fill}"/>${intraday ? "" : `<polyline class="inv" points="${line("cost")}"/>`}<polyline class="price" points="${line("value")}"/>
-      <line class="cross" id="pf-cross" x1="0" x2="0" y1="0" y2="${H}" visibility="hidden"/></svg><div class="cross-dot" id="pf-dot" hidden></div>`;
+      <path class="fill" d="${fill}"/>${hasCost ? `<polyline class="inv" points="${line("cost")}"/>` : ""}<polyline class="price" points="${line("value")}"/>
+      <line class="cross" id="pf-cross" x1="0" x2="0" y1="0" y2="${H}" visibility="hidden"/></svg><div class="cross-dot" id="pf-dot" hidden></div>
+      ${pinned ? `<div class="inv-pin ${pinY > 10 ? "bottom" : "top"}">${pinY > 10 ? "↓" : "↑"} ${t("invested")} ${money(last.cost, base)}</div>` : ""}`;
   const sign = (v) => (v >= 0 ? "+" : "");
   const show = (i) => {
     // écart avec la ligne pointillée « investi » à cette date (ce que l'œil compare sur la courbe) ;
