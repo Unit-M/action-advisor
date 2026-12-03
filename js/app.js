@@ -258,7 +258,7 @@ function render() {
     ${statusHtml}`;
   $("#refresh").disabled = busy;
   // Réglages : seulement les réglages (pas de comptes, de montants ni de bouton +)
-  const inSettings = view.tab === "settings";
+  const inSettings = view.tab === "settings" || view.tab === "guide";
   $("#summary").hidden = inSettings;
   $("#add-btn").hidden = inSettings;
 
@@ -1313,7 +1313,8 @@ function openTxForm(asset, type, a = null) {
 // ---------- événements globaux ----------
 document.addEventListener("click", (e) => {
   if (e.target.closest("#manual-open")) { openManualForm(); return; }
-  if (e.target.closest("#acc-btn")) { openAccount(viewAcc()); return; }
+  // 🏦 : depuis un compte sélectionné → sa fiche ; depuis « All », Réglages ou Guide → la liste de tous les comptes
+  if (e.target.closest("#acc-btn")) { openAccount(view.tab === "settings" || view.tab === "guide" ? "all" : viewAcc()); return; }
   const ao = e.target.closest("[data-accopen]");
   if (ao) { e.preventDefault(); openAccount(ao.dataset.accopen); return; }
   if (e.target.closest("[data-newacc]")) { e.preventDefault(); openNewAccount(); return; }
