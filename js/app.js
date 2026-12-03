@@ -224,6 +224,7 @@ function renderChrome() {
   });
   $("#refresh").setAttribute("aria-label", t("refresh"));
   $("#add-btn").setAttribute("aria-label", t("add"));
+  $("#acc-btn").setAttribute("aria-label", t("accountsTitle"));
 }
 
 function render() {
@@ -424,23 +425,13 @@ function renderSettings() {
     <h3>${t("language")}</h3>
     <label>${t("language")}<select name="lang">${LANGS.map((l) => `<option value="${l.id}" ${l.id === (st.lang || "fr") ? "selected" : ""}>${l.label}</option>`).join("")}</select></label>
 
-    <h3>${t("money")}</h3>
-    <h4>${t("accountsTitle")}</h4>
-    <p class="muted small">${t("accountsHelp")}</p>
-    ${accounts().map((a) => { const cc = computedCash(a.id), sv = isSavings(a), hasTx = getState().transactions.some((x) => acctOf(x) === a.id); return `<div class="accrow ${sv ? "savings" : ""}">
-      <label>${t("accountName")}<input name="accname:${esc(a.id)}" value="${esc(a.name || "")}" placeholder="${esc(t(sv ? "savingsAccount" : "mainAccount"))}"></label>
-      <label>${t("accountType")}<select name="acctype:${esc(a.id)}" ${hasTx ? "disabled" : ""}>
-        <option value="broker" ${sv ? "" : "selected"}>${t("typeBroker")}</option>
-        <option value="savings" ${sv ? "selected" : ""}>${t("typeSavings")}</option></select></label>
-      ${cc ? `<div class="autocash"><span>${t(sv ? "balance" : "availableCash")}</span> <b class="${cc.total < 0 ? "bad" : ""}">${money(cc.total, st.baseCurrency)}</b>
-        ${Object.keys(cc.byCur).length > 1 || Object.keys(cc.byCur).some((c) => c !== st.baseCurrency) ? `<span class="muted small">(${Object.entries(cc.byCur).map(([c, v]) => money(v, c)).join(" + ")})</span>` : ""}
-        <p class="muted small">${t(cc.total < 0 ? "cashNegative" : sv ? "savingsAuto" : "cashAuto")}${cc.missingFx ? " " + t("cashFxMissing") : ""}</p></div>`
-      : `<label>${t(sv ? "balance" : "availableCash")}<input name="acccash:${esc(a.id)}" type="number" step="0.01" min="0" value="${esc(a.cash ?? 0)}"></label>
-      <p class="muted small">${t(sv ? "savingsManual" : "cashManual")}</p>`}
-      <button type="button" class="btn small" data-flows="${esc(a.id)}">${t("flowsBtn", { n: (getState().cashFlows || []).filter((f) => f.accountId === a.id).length })}</button>
-      ${accounts().length > 1 ? `<button type="button" class="btn small" data-delacc="${esc(a.id)}" aria-label="${esc(t("delete"))}">✕</button>` : ""}
-    </div>`; }).join("")}
-    <div class="actions"><button type="button" class="btn" data-addacc="broker">${t("addBroker")}</button><button type="button" class="btn" data-addacc="savings">${t("addSavings")}</button></div>
+    <h3>${t("accountsTitle")}</h3>
+    <p class="muted small">${t("accountsHelp2")}</p>
+    <ul class="acclist">${accounts().map((a) => `<li><button type="button" class="accitem" data-accopen="${esc(a.id)}">
+      <span class="logo" style="--h:${isSavings(a) ? 45 : 140}" aria-hidden="true"><i>${isSavings(a) ? "🐷" : "📈"}</i></span>
+      <span class="amain"><b>${esc(accName(a))}</b><span class="muted small">${t(isSavings(a) ? "typeSavings" : "typeBroker")}</span></span>
+      <b>${money(accCash(a), st.baseCurrency)}</b><span class="muted">›</span></button></li>`).join("")}</ul>
+    <button type="button" class="btn" data-newacc>${t("addAccount")}</button>
     <label>${t("baseCurrency")}<select name="baseCurrency">${["EUR", "USD", "GBP", "CHF"].map((c) => `<option ${c === st.baseCurrency ? "selected" : ""}>${c}</option>`).join("")}</select></label>
 
     <h3>${t("riskRules")}</h3>
@@ -1062,25 +1053,58 @@ async function runAIPortfolio() {
 }
 
 // ---------- ajout / transaction ----------
-// ---------- versements / retraits d'un compte ----------
-function openFlows(accId) {
+// ---------- comptes : fiche d'un compte (nom, type, liquidités, versements / retraits) ----------
+function openAccount(accId) {
   const dlg = $("#add");
+  const s = getState(), base = s.settings.baseCurrency;
   const acc = accounts().find((a) => a.id === accId);
-  if (!acc) return;
-  const list = (getState().cashFlows || []).filter((f) => f.accountId === accId).sort((a, b) => (a.date < b.date ? 1 : -1));
+  if (!acc) {
+    // « Tous » : liste des comptes, on choisit celui à ouvrir
+    dlg.innerHTML = `<div class="sheet">
+      <header><button class="close" data-close aria-label="${t("close")}">✕</button><h2>${t("accountsTitle")}</h2></header>
+      <ul class="acclist">${accounts().map((a) => `<li><button type="button" class="accitem" data-accopen="${esc(a.id)}">
+        <span class="logo" style="--h:${isSavings(a) ? 45 : 140}" aria-hidden="true"><i>${isSavings(a) ? "🐷" : "📈"}</i></span>
+        <span class="amain"><b>${esc(accName(a))}</b><span class="muted small">${t(isSavings(a) ? "typeSavings" : "typeBroker")}</span></span>
+        <b>${money(accCash(a), base)}</b><span class="muted">›</span></button></li>`).join("")}</ul>
+      <button type="button" class="btn" data-newacc>${t("addAccount")}</button>
+    </div>`;
+    if (!dlg.open) dlg.showModal();
+    return;
+  }
+  const sv = isSavings(acc), cc = computedCash(acc.id);
+  const hasTx = s.transactions.some((x) => acctOf(x) === acc.id);
+  const list = (s.cashFlows || []).filter((f) => f.accountId === acc.id).sort((a, b) => (a.date < b.date ? 1 : -1));
   const kindLabel = { DEP: t("flowDep"), WD: t("flowWd"), DIV: t("flowDiv") };
   dlg.innerHTML = `<div class="sheet">
-    <header><button class="close" data-close aria-label="${t("close")}">✕</button><h2>${esc(t("flowsTitle"))} · ${esc(accName(acc))}</h2></header>
-    <p class="muted small">${t("flowsHelp")}</p>
+    <header><button class="close" data-close aria-label="${t("close")}">✕</button><h2>${sv ? "🐷" : "📈"} ${esc(accName(acc))}</h2></header>
+    ${accounts().length > 1 ? `<button type="button" class="link small" data-accopen="all">‹ ${t("accountsTitle")}</button>` : ""}
+    <div class="autocash big"><span>${t(sv ? "balance" : "availableCash")}</span><b class="${cc && cc.total < 0 ? "bad" : ""}">${money(cc ? cc.total : Number(acc.cash) || 0, base)}</b>
+      ${cc && Object.keys(cc.byCur).some((c) => c !== base) ? `<span class="muted small">(${Object.entries(cc.byCur).map(([c, v]) => money(v, c)).join(" + ")})</span>` : ""}
+      <p class="muted small">${cc ? t(cc.total < 0 ? "cashNegative" : sv ? "savingsAuto" : "cashAuto") + (cc.missingFx ? " " + t("cashFxMissing") : "") : t(sv ? "savingsManual" : "cashManual")}</p></div>
+
+    <h3>${t("flowsTitle")}</h3>
     <form id="flow-form" class="settings">
       <label>${t("flowType")}<select name="kind"><option value="DEP">${t("flowDep")}</option><option value="WD">${t("flowWd")}</option><option value="DIV">${t("flowDiv")}</option></select></label>
       <label>${t("flowAmount")}<input name="amount" type="number" step="0.01" min="0" required></label>
-      <label>${t("currencyL")}<select name="currency">${["EUR", "USD", "GBP", "CHF"].map((c) => `<option ${c === getState().settings.baseCurrency ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+      <label>${t("currencyL")}<select name="currency">${["EUR", "USD", "GBP", "CHF"].map((c) => `<option ${c === base ? "selected" : ""}>${c}</option>`).join("")}</select></label>
       <label>${t("date")}<input name="date" type="date" required value="${today()}"></label>
+      <button class="btn primary">${t("addFlow")}</button>
+    </form>
+    <p class="muted small">${t("flowsHelp")}</p>
+    <ul class="tx">${list.map((f) => `<li><span class="${f.amount < 0 ? "bad" : "good"}">${esc(kindLabel[f.kind] || f.kind)}</span> ${f.date} · ${money(f.amount, f.currency)}
+      <button class="link" data-delflow="${esc(f.id)}" data-flowacc="${esc(acc.id)}">${t("delete")}</button></li>`).join("") || `<li class="muted">${t("none")}</li>`}</ul>
+
+    <h3>${t("accountSettings")}</h3>
+    <form id="acc-form" class="settings">
+      <label>${t("accountName")}<input name="name" value="${esc(acc.name || "")}" placeholder="${esc(t(sv ? "savingsAccount" : "mainAccount"))}"></label>
+      <label>${t("accountType")}<select name="type" ${hasTx ? "disabled" : ""}>
+        <option value="broker" ${sv ? "" : "selected"}>${t("typeBroker")}</option>
+        <option value="savings" ${sv ? "selected" : ""}>${t("typeSavings")}</option></select></label>
+      ${hasTx ? `<p class="muted small">${t("typeLocked")}</p>` : ""}
+      ${cc ? "" : `<label>${t(sv ? "balance" : "availableCash")}<input name="cash" type="number" step="0.01" min="0" value="${esc(acc.cash ?? 0)}"></label>`}
       <button class="btn primary">${t("save")}</button>
     </form>
-    <ul class="tx">${list.map((f) => `<li><span class="${f.amount < 0 ? "bad" : "good"}">${esc(kindLabel[f.kind] || f.kind)}</span> ${f.date} · ${money(f.amount, f.currency)}
-      <button class="link" data-delflow="${esc(f.id)}" data-flowacc="${esc(accId)}">${t("delete")}</button></li>`).join("") || `<li class="muted">${t("none")}</li>`}</ul>
+    ${accounts().length > 1 ? `<button type="button" class="btn bad" data-delacc="${esc(acc.id)}">${t("deleteAccount")}</button>` : ""}
   </div>`;
   if (!dlg.open) dlg.showModal();
   $("#flow-form").onsubmit = (e) => {
@@ -1089,9 +1113,51 @@ function openFlows(accId) {
     const amt = Math.abs(+f.get("amount"));
     if (!(amt > 0)) return;
     const kind = f.get("kind");
-    update((s) => { s.cashFlows.push({ id: uid(), accountId: accId, date: f.get("date"), kind, amount: kind === "WD" ? -amt : amt, currency: f.get("currency") }); });
+    update((st) => { st.cashFlows.push({ id: uid(), accountId: acc.id, date: f.get("date"), kind, amount: kind === "WD" ? -amt : amt, currency: f.get("currency") }); });
     toast(t("txSaved"), "good");
-    openFlows(accId);
+    openAccount(acc.id);
+  };
+  $("#acc-form").onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    update((st) => {
+      const A = st.accounts.find((x) => x.id === acc.id);
+      A.name = String(f.get("name") || "").trim();
+      const ty = f.get("type");
+      if (!hasTx && (ty === "broker" || ty === "savings")) A.type = ty;
+      if (f.get("cash") != null && f.get("cash") !== "") A.cash = Math.max(0, +f.get("cash") || 0);
+      syncCash(st);
+    });
+    toast(t("settingsSaved"), "good");
+    openAccount(acc.id);
+  };
+}
+
+// nouveau compte : nom + type, puis OK
+function openNewAccount() {
+  const dlg = $("#add");
+  dlg.innerHTML = `<div class="sheet">
+    <header><button class="close" data-close aria-label="${t("close")}">✕</button><h2>${t("newAccount")}</h2></header>
+    <form id="newacc-form" class="settings">
+      <label>${t("accountName")}<input name="name" required placeholder="Revolut Saving"></label>
+      <label>${t("accountType")}<select name="type">
+        <option value="broker">${t("typeBroker")}</option>
+        <option value="savings">${t("typeSavings")}</option></select></label>
+      <button class="btn primary">OK</button>
+    </form>
+  </div>`;
+  if (!dlg.open) dlg.showModal();
+  $("#newacc-form").onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const name = String(f.get("name") || "").trim();
+    if (!name) return;
+    const id = uid();
+    update((st) => { st.accounts.push({ id, name, cash: 0, type: f.get("type") === "savings" ? "savings" : "broker" }); });
+    const form = $("#settings"); if (form) delete form.dataset.dirty;
+    render();
+    toast(t("accountAdded", { n: name }), "good");
+    openAccount(id);
   };
 }
 
@@ -1249,28 +1315,22 @@ function openTxForm(asset, type, a = null) {
 // ---------- événements globaux ----------
 document.addEventListener("click", (e) => {
   if (e.target.closest("#manual-open")) { openManualForm(); return; }
-  const fl = e.target.closest("[data-flows]");
-  if (fl) { e.preventDefault(); openFlows(fl.dataset.flows); return; }
+  if (e.target.closest("#acc-btn")) { openAccount(viewAcc()); return; }
+  const ao = e.target.closest("[data-accopen]");
+  if (ao) { e.preventDefault(); openAccount(ao.dataset.accopen); return; }
+  if (e.target.closest("[data-newacc]")) { e.preventDefault(); openNewAccount(); return; }
   const dfl = e.target.closest("[data-delflow]");
-  if (dfl) { const acc = dfl.dataset.flowacc; update((s) => { s.cashFlows = s.cashFlows.filter((f) => f.id !== dfl.dataset.delflow); }); openFlows(acc); return; }
+  if (dfl) { const acc = dfl.dataset.flowacc; update((s) => { s.cashFlows = s.cashFlows.filter((f) => f.id !== dfl.dataset.delflow); }); openAccount(acc); return; }
   const accb = e.target.closest("[data-acc]");
   if (accb) { update((s) => { s.settings.viewAccount = accb.dataset.acc; }); return; }
-  const adda = e.target.closest("[data-addacc]");
-  if (adda) {
-    const form = $("#settings");
-    const f = form ? new FormData(form) : null;
-    update((s) => { if (f) applyAccFields(s, f); s.accounts.push({ id: uid(), name: "", cash: 0, type: adda.dataset.addacc }); });
-    if (form) delete $("#settings").dataset.dirty;
-    render();
-    return;
-  }
   const dacc = e.target.closest("[data-delacc]");
   if (dacc) {
     const id = dacc.dataset.delacc;
     if (getState().transactions.some((x) => acctOf(x) === id)) { toast(t("accountHasTx"), "bad"); return; }
     if (!confirm(t("deleteAccountConfirm"))) return;
-    update((s) => { s.accounts = s.accounts.filter((a) => a.id !== id); syncCash(s); });
+    update((s) => { s.accounts = s.accounts.filter((a) => a.id !== id); s.cashFlows = s.cashFlows.filter((f) => f.accountId !== id); if (s.settings.viewAccount === id) s.settings.viewAccount = "all"; syncCash(s); });
     const form = $("#settings"); if (form) delete form.dataset.dirty;
+    $("#add").close();
     render();
     return;
   }

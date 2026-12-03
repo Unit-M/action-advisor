@@ -273,3 +273,12 @@ table.ind td:nth-child(odd) { color: var(--muted); }
 .alloc .agroup b { color: var(--text, inherit); }
 .alloc .arow[data-open] { cursor: pointer; }
 .alloc .abar.sav div { background: var(--warn); }
+/* comptes : liste et fiche */
+.acclist { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.accitem { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.accitem .amain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.accitem > b { white-space: nowrap; }
+.autocash.big { margin: 8px 0 4px; }
+.autocash.big b { font-size: 26px; }
+#add .btn.bad { width: 100%; margin-top: 16px; }
+button.icon#acc-btn { font-size: 18px; }
