@@ -91,6 +91,8 @@ const D = {
   savings: ["Épargne", "Savings", "پس‌انداز"],
   savingsAccount: ["Livret, compte bancaire…", "Savings, bank account…", "پس‌انداز، حساب بانکی…"],
   balance: ["Solde", "Balance", "موجودی"],
+  netDeposits: ["Versé (net)", "Paid in (net)", "واریز خالص"],
+  interestReceived: ["Intérêts reçus", "Interest received", "بهرهٔ دریافتی"],
   savingsAuto: ["Calculé automatiquement : versements − retraits + intérêts.", "Calculated automatically: deposits − withdrawals + interest.", "به‌طور خودکار: واریزها − برداشت‌ها + بهره."],
   savingsManual: ["Argent mis de côté, compté à part : il n'est pas utilisé pour les conseils d'achat.", "Money set aside, counted separately: it isn't used for buy advice.", "پول کنار گذاشته، جداگانه حساب می‌شود و در توصیه‌های خرید استفاده نمی‌شود."],
   accountHasTx: ["Ce compte contient des opérations : impossible de le supprimer.", "This account has transactions: it can't be deleted.", "این حساب تراکنش دارد و قابل حذف نیست."],

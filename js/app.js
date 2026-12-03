@@ -221,13 +221,28 @@ function render() {
   const app = $("#app");
   renderChrome();
   const gain = data.totalBase - viewCash() - data.investedBase;
+  const savAcc = accounts().find((a) => a.id === viewAcc() && isSavings(a));
+  const statusHtml = `<div class="status">${busy ? `<span id="progress">${t("updatingShort")}</span>` : s.lastRefresh ? t("refreshedAgo", { ago: ago(s.lastRefresh) }) : t("neverRefreshed")}
+      ${data.missingFx ? " · " + t("fxMissing") : ""}</div>`;
+  if (savAcc) {
+    // compte d'épargne affiché seul : son solde s'appelle « Épargne », plus l'argent versé et les intérêts
+    const base = s.settings.baseCurrency;
+    const fl = (s.cashFlows || []).filter((f) => f.accountId === savAcc.id);
+    const conv = (f) => f.amount * (cachedFx(f.currency, base) ?? 1);
+    const net = fl.filter((f) => f.kind !== "DIV").reduce((n, f) => n + conv(f), 0);
+    const intr = fl.filter((f) => f.kind === "DIV").reduce((n, f) => n + conv(f), 0);
+    $("#summary").innerHTML = `${accFilter()}
+    <div class="kpi"><span>${term("savings", t("savings"))}</span><b>${money(accCash(savAcc), base)}</b></div>
+    <div class="kpi"><span>${t("netDeposits")}</span><b>${fl.length ? money(net, base) : "—"}</b></div>
+    <div class="kpi"><span>${t("interestReceived")}</span><b class="${tone(intr)}">${fl.length ? money(intr, base) : "—"}</b></div>
+    ${statusHtml}`;
+  } else
   $("#summary").innerHTML = `${accFilter()}
     <div class="kpi"><span>${term("totalValue", t("totalValue"))}</span><b>${money(data.totalBase, s.settings.baseCurrency)}</b></div>
     <div class="kpi"><span>${term("unrealized", t("unrealized"))}</span><b class="${tone(gain)}">${money(gain, s.settings.baseCurrency)}</b></div>
     <div class="kpi"><span>${term("cash", t("cash"))}</span><b>${money(viewCash(), s.settings.baseCurrency)}</b>
-      ${hasSavings() ? `<small>${term("savings", t("savings"))} <bdi>${money(viewSavings(), s.settings.baseCurrency)}</bdi></small>` : ""}</div>
-    <div class="status">${busy ? `<span id="progress">${t("updatingShort")}</span>` : s.lastRefresh ? t("refreshedAgo", { ago: ago(s.lastRefresh) }) : t("neverRefreshed")}
-      ${data.missingFx ? " · " + t("fxMissing") : ""}</div>`;
+      ${viewAcc() === "all" && hasSavings() ? `<small>${term("savings", t("savings"))} <bdi>${money(viewSavings(), s.settings.baseCurrency)}</bdi></small>` : ""}</div>
+    ${statusHtml}`;
   $("#refresh").disabled = busy;
 
   if (view.tab === "portfolio") { app.innerHTML = renderPortfolio(data); drawPortfolio(); }
