@@ -258,3 +258,9 @@ table.ind td:nth-child(odd) { color: var(--muted); }
 .alloc .abar div { height: 100%; background: var(--accent); border-radius: 999px; }
 .accrow { grid-template-columns: 1fr 1fr; }
 .accrow .btn.small { grid-column: auto; }
+/* liquidités calculées automatiquement */
+.accrow > p { grid-column: 1 / -1; margin: -2px 0 0; }
+.autocash { align-self: center; font-size: 14px; }
+.autocash b { display: block; font-size: 17px; }
+.autocash b.bad { color: var(--bad); }
+.autocash p { margin: 2px 0 0; }

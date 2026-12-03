@@ -76,7 +76,33 @@ const accName = (a) => a?.name || t("mainAccount");
 const acctOf = (x) => x.accountId || accounts()[0].id;
 const viewAcc = () => { const v = getState().settings.viewAccount; return v && accounts().some((a) => a.id === v) ? v : "all"; };
 const visibleTx = () => { const v = viewAcc(); return v === "all" ? getState().transactions : getState().transactions.filter((x) => acctOf(x) === v); };
-const viewCash = () => { const v = viewAcc(); return accounts().filter((a) => v === "all" || a.id === v).reduce((n, a) => n + (Number(a.cash) || 0), 0); };
+// Liquidités calculées : dès qu'un compte a des versements saisis, ses espèces = versements − retraits + dividendes
+// − achats (+ frais) + ventes (− frais), devise par devise, converties au taux du jour. Sinon : montant saisi à la main.
+function computedCash(accId) {
+  const s = getState();
+  const flows = (s.cashFlows || []).filter((f) => f.accountId === accId);
+  if (!flows.length) return null;
+  const base = s.settings.baseCurrency;
+  const byCur = {};
+  for (const f of flows) byCur[f.currency] = (byCur[f.currency] || 0) + (Number(f.amount) || 0);
+  for (const x of s.transactions) {
+    if (acctOf(x) !== accId) continue;
+    const cur = s.assets[x.assetId]?.currency || base;
+    const gross = x.qty * x.price, fees = Number(x.fees) || 0;
+    byCur[cur] = (byCur[cur] || 0) + (x.type === "BUY" ? -(gross + fees) : x.type === "SELL" ? gross - fees : 0);
+  }
+  let total = 0, missingFx = false;
+  for (const [cur, amt] of Object.entries(byCur)) {
+    if (Math.abs(amt) < 0.005) { delete byCur[cur]; continue; }
+    const fx = cachedFx(cur, base);
+    if (fx == null) missingFx = true;
+    total += amt * (fx ?? 1);
+  }
+  return { total, byCur, missingFx };
+}
+const isTracked = (accId) => (getState().cashFlows || []).some((f) => f.accountId === accId);
+const accCash = (a) => { const c = computedCash(a.id); return c ? Math.max(0, c.total) : Number(a.cash) || 0; };
+const viewCash = () => { const v = viewAcc(); return accounts().filter((a) => v === "all" || a.id === v).reduce((n, a) => n + accCash(a), 0); };
 const syncCash = (s) => { s.settings.cash = Math.round(s.accounts.reduce((n, a) => n + (Number(a.cash) || 0), 0) * 100) / 100; };
 function applyAccFields(s, f) {
   // le 1er compte garde son id : les anciennes opérations sans compte lui restent rattachées
@@ -142,7 +168,7 @@ async function refreshAll(force = false) {
   busy = true;
   render();
   const { rows } = compute();
-  const currencies = [...new Set(rows.map((r) => r.asset.currency).filter(Boolean))];
+  const currencies = [...new Set([...rows.map((r) => r.asset.currency), ...(s.cashFlows || []).map((f) => f.currency)].filter(Boolean))];
   let done = 0, errors = 0;
   const progress = () => { const el = $("#progress"); if (el) el.textContent = t("updating", { done, total: rows.length }); };
   progress();
@@ -363,12 +389,16 @@ function renderSettings() {
     <h3>${t("money")}</h3>
     <h4>${t("accountsTitle")}</h4>
     <p class="muted small">${t("accountsHelp")}</p>
-    ${accounts().map((a) => `<div class="accrow">
+    ${accounts().map((a) => { const cc = computedCash(a.id); return `<div class="accrow">
       <label>${t("accountName")}<input name="accname:${esc(a.id)}" value="${esc(a.name || "")}" placeholder="${esc(t("mainAccount"))}"></label>
-      <label>${t("availableCash")}<input name="acccash:${esc(a.id)}" type="number" step="0.01" min="0" value="${esc(a.cash ?? 0)}"></label>
+      ${cc ? `<div class="autocash"><span>${t("availableCash")}</span> <b class="${cc.total < 0 ? "bad" : ""}">${money(cc.total, st.baseCurrency)}</b>
+        ${Object.keys(cc.byCur).length > 1 || Object.keys(cc.byCur).some((c) => c !== st.baseCurrency) ? `<span class="muted small">(${Object.entries(cc.byCur).map(([c, v]) => money(v, c)).join(" + ")})</span>` : ""}
+        <p class="muted small">${t(cc.total < 0 ? "cashNegative" : "cashAuto")}${cc.missingFx ? " " + t("cashFxMissing") : ""}</p></div>`
+      : `<label>${t("availableCash")}<input name="acccash:${esc(a.id)}" type="number" step="0.01" min="0" value="${esc(a.cash ?? 0)}"></label>
+      <p class="muted small">${t("cashManual")}</p>`}
       <button type="button" class="btn small" data-flows="${esc(a.id)}">${t("flowsBtn", { n: (getState().cashFlows || []).filter((f) => f.accountId === a.id).length })}</button>
       ${accounts().length > 1 ? `<button type="button" class="btn small" data-delacc="${esc(a.id)}" aria-label="${esc(t("delete"))}">✕</button>` : ""}
-    </div>`).join("")}
+    </div>`; }).join("")}
     <button type="button" class="btn" id="add-acc">${t("addAccount")}</button>
     <label>${t("baseCurrency")}<select name="baseCurrency">${["EUR", "USD", "GBP", "CHF"].map((c) => `<option ${c === st.baseCurrency ? "selected" : ""}>${c}</option>`).join("")}</select></label>
 
@@ -1126,10 +1156,13 @@ function openTxForm(asset, type, a = null) {
       <label>${t("feesLabel")}<input name="fees" type="number" step="any" min="0" value="0"></label>
       <label>${t("date")}<input name="date" type="date" required value="${today()}"></label>
       ${accounts().length > 1 ? `<label>${t("account")}<select name="account">${accounts().map((a) => `<option value="${esc(a.id)}" ${a.id === defAcc ? "selected" : ""}>${esc(accName(a))}</option>`).join("")}</select></label>` : ""}
-      <label class="check"><input name="cash" type="checkbox" checked> ${t("updateCash")}</label>
+      <label class="check" id="cash-check" ${isTracked(defAcc) ? "hidden" : ""}><input name="cash" type="checkbox" checked> ${t("updateCash")}</label>
+      <p class="muted small" id="cash-auto" ${isTracked(defAcc) ? "" : "hidden"}>${t("cashAutoTx")}</p>
       <button class="btn primary">${t("save")}</button>
     </form></div>`;
   if (!dlg.open) dlg.showModal();
+  const accSel = $("#tx-form select[name=account]");
+  if (accSel) accSel.onchange = () => { const tr = isTracked(accSel.value); $("#cash-check").hidden = tr; $("#cash-auto").hidden = !tr; };
   $("#tx-form").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -1149,7 +1182,7 @@ function openTxForm(asset, type, a = null) {
       // ligne entièrement vendue : on continue de la surveiller
       const left = computePositions(s.transactions)[asset.id]?.qty || 0;
       if (type === "SELL" && left <= 1e-9 && !s.watch.includes(asset.id)) s.watch.push(asset.id);
-      if (f.get("cash")) {
+      if (f.get("cash") && !isTracked(acc)) {
         const amount = (tr.qty * tr.price + (type === "BUY" ? tr.fees : -tr.fees)) * fx;
         const A = s.accounts.find((x) => x.id === acc) || s.accounts[0];
         A.cash = Math.max(0, Math.round(((Number(A.cash) || 0) + (type === "BUY" ? -amount : amount)) * 100) / 100);
