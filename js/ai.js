@@ -99,13 +99,13 @@ function hash(str) {
 }
 
 // ---- Claude (SDK officiel Anthropic) ----
-async function askAnthropic(settings, userContent, schema) {
+async function askAnthropic(settings, userContent, schema, system = systemPrompt(), maxTokens = 8000) {
   const Sdk = await anthropicSdk();
   const client = new Sdk({ apiKey: settings.anthropicKey, dangerouslyAllowBrowser: true });
   const base = {
     model: settings.aiModel,
-    max_tokens: 8000, // la réflexion compte dans ce plafond ; la dépense réelle reste faible (effort low, JSON court)
-    system: systemPrompt(),
+    max_tokens: maxTokens, // la réflexion compte dans ce plafond ; la dépense réelle reste faible (effort low, JSON court)
+    system,
     output_config: { effort: "low", format: { type: "json_schema", schema } },
     messages: [{ role: "user", content: userContent }],
   };
@@ -157,15 +157,21 @@ async function openaiFetch(path, key, body) {
   return j;
 }
 
-async function askOpenAI(settings, userContent, schema) {
+async function askOpenAI(settings, userContent, schema, system = systemPrompt(), maxTokens = 8000) {
+  // contenu au format Anthropic (blocs) → format OpenAI (le PDF devient un « file » en data URL)
+  const content = Array.isArray(userContent)
+    ? userContent.map((b) => b.type === "document"
+      ? { type: "file", file: { filename: "releve.pdf", file_data: `data:application/pdf;base64,${b.source.data}` } }
+      : { type: "text", text: b.text })
+    : userContent;
   const body = {
     model: settings.openaiModel,
     messages: [
-      { role: "system", content: systemPrompt() },
-      { role: "user", content: userContent },
+      { role: "system", content: system },
+      { role: "user", content },
     ],
     response_format: { type: "json_schema", json_schema: { name: "avis", strict: true, schema } },
-    max_completion_tokens: 8000,
+    max_completion_tokens: maxTokens,
     reasoning_effort: "low", // économise des tokens sur les modèles qui réfléchissent
   };
   let j;
@@ -195,7 +201,7 @@ export async function listOpenAIModels(key) {
     .map((m) => m.id);
 }
 
-async function ask(userContent, schema, cacheKey) {
+async function ask(userContent, schema, cacheKey, system, maxTokens) {
   const { settings } = getState();
   const hit = cacheGet(cacheKey, settings.aiCacheHours * 3600000);
   if (hit?.v) return { ...hit.v, _cached: true, _at: hit.t };
@@ -206,8 +212,8 @@ async function ask(userContent, schema, cacheKey) {
   if (u.total >= u.budget) throw new Error(t("aiBudget", { n: u.total.toLocaleString(locale()) }));
 
   const res = settings.aiProvider === "openai"
-    ? await askOpenAI(settings, userContent, schema)
-    : await askAnthropic(settings, userContent, schema);
+    ? await askOpenAI(settings, userContent, schema, system, maxTokens)
+    : await askAnthropic(settings, userContent, schema, system, maxTokens);
   record({ input_tokens: res.usage.input, output_tokens: res.usage.output });
   if (res.error) throw new Error(res.error);
 
@@ -273,4 +279,87 @@ export async function reviewPortfolio({ rows, portfolioValue, cash, settings }) 
   };
   const content = `Fais le bilan de ce portefeuille et donne les priorités.\n${JSON.stringify(payload)}`;
   return ask(content, PORTFOLIO_SCHEMA, `aiport:${settings.aiProvider}:${activeModel(settings)}:${langInfo().id}:${hash(content)}`);
+}
+
+// ---- Lecture d'un relevé de compte (PDF) ----
+// Le texte du PDF est extrait SUR LE TÉLÉPHONE (pdf.js) et seul ce texte est envoyé : bien moins de tokens qu'un PDF.
+// PDF scanné (sans texte) : on envoie alors le fichier lui-même.
+const STATEMENT_SYSTEM = `Tu extrais les mouvements d'argent d'un relevé de compte bancaire ou de courtier, avec exactitude.
+Ne devine rien : si une information n'est pas dans le relevé, mets 0 ou une chaîne vide. Écris "note" en {LANGUE}.`;
+
+const STATEMENT_SCHEMA = {
+  type: "object",
+  properties: {
+    debut_periode: { type: "string", description: "AAAA-MM-JJ, ou vide" },
+    fin_periode: { type: "string", description: "AAAA-MM-JJ, ou vide" },
+    devise: { type: "string", description: "Devise principale du compte (EUR, USD…)" },
+    solde_debut: { type: "number", description: "Solde en espèces au début du relevé, 0 si absent" },
+    solde_fin: { type: "number", description: "Solde en espèces à la fin du relevé, 0 si absent" },
+    mouvements: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          date: { type: "string", description: "AAAA-MM-JJ" },
+          type: { type: "string", enum: ["VERSEMENT", "RETRAIT", "INTERETS_DIVIDENDES", "FRAIS"] },
+          montant: { type: "number", description: "Toujours positif" },
+          devise: { type: "string" },
+          libelle: { type: "string", description: "Libellé court (40 caractères max)" },
+        },
+        required: ["date", "type", "montant", "devise", "libelle"],
+        additionalProperties: false,
+      },
+    },
+    note: { type: "string", description: "1 phrase : ce qui a été ignoré ou douteux" },
+  },
+  required: ["debut_periode", "fin_periode", "devise", "solde_debut", "solde_fin", "mouvements", "note"],
+  additionalProperties: false,
+};
+
+let pdfjs = null;
+export async function pdfText(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  try {
+    if (!pdfjs) {
+      pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+      pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+    }
+    const doc = await pdfjs.getDocument({ data: buf.slice() }).promise;
+    let text = "";
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      const tc = await page.getTextContent();
+      text += `\n--- page ${i} ---\n` + tc.items.map((it) => it.str + (it.hasEOL ? "\n" : " ")).join("");
+    }
+    return { text: text.replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim(), pages: doc.numPages, bytes: buf };
+  } catch (e) {
+    console.warn("pdf.js", e);
+    return { text: "", pages: 0, bytes: buf };
+  }
+}
+
+function toBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+// accountType : "broker" (compte titres) ou "savings" (épargne)
+export async function readStatement({ text, bytes, accountName, accountType }) {
+  const { settings } = getState();
+  const kind = accountType === "savings" ? "compte d'épargne / compte bancaire" : "compte titres chez un courtier";
+  const rules = `Compte : « ${accountName} » (${kind}).
+Liste chaque mouvement d'argent entre ce compte et l'extérieur :
+- VERSEMENT : argent qui arrive sur le compte (virement entrant, dépôt, approvisionnement, transfert depuis un autre compte de la personne) ;
+- RETRAIT : argent qui part (virement sortant, retrait, transfert vers un autre compte) ;
+- INTERETS_DIVIDENDES : intérêts, dividendes, coupons, bonus, cashback reçus ;
+- FRAIS : frais de tenue de compte, abonnement, impôts ou prélèvements sociaux prélevés.
+N'inclus PAS les achats ni les ventes d'actions/ETF ni leurs frais de courtage (déjà saisis ailleurs), ni les conversions de devise internes.
+Soldes : uniquement les ESPÈCES (pas la valeur des titres).`;
+  const useText = (text || "").length >= 200;
+  const content = useText
+    ? `${rules}\n\nTexte du relevé :\n${text.slice(0, 120000)}`
+    : [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: toBase64(bytes) } }, { type: "text", text: rules }];
+  const key = `aistmt:${settings.aiProvider}:${activeModel(settings)}:${hash(useText ? text : String(bytes.length) + toBase64(bytes.subarray(0, 4096)))}`;
+  return ask(content, STATEMENT_SCHEMA, key, STATEMENT_SYSTEM.replace("{LANGUE}", langInfo().aiName), 16000);
 }

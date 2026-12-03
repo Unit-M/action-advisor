@@ -287,3 +287,11 @@ button.icon#acc-btn { font-size: 18px; }
    d'une hauteur de barre d'état, laissant un vide noir en bas. La page doit toujours couvrir tout l'écran. */
 html { min-height: calc(100% + env(safe-area-inset-top)); }
 body { min-height: 100dvh; box-sizing: border-box; }
+/* import de relevé PDF */
+.stmt { margin: 12px 0; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; }
+.stmt h4 { margin: 0 0 8px; }
+.stmt .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stmt .btn.ai:disabled { opacity: .45; }
+.stmt-res label.check { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.stmt-res label.check.muted { opacity: .6; }
+.stmt-res .btn.primary { width: 100%; margin-top: 10px; }

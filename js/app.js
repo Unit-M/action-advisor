@@ -1089,7 +1089,16 @@ function openAccount(accId) {
       <button class="btn primary">${t("addFlow")}</button>
     </form>
     <p class="muted small">${t("flowsHelp")}</p>
-    <ul class="tx">${list.map((f) => `<li><span class="${f.amount < 0 ? "bad" : "good"}">${esc(kindLabel[f.kind] || f.kind)}</span> ${f.date} · ${money(f.amount, f.currency)}
+    <div class="stmt">
+      <h4>${t("stmtTitle")}</h4>
+      <div class="actions">
+        <label class="btn">📄 ${t("pickPdf")}<input type="file" id="stmt-file" accept="application/pdf,.pdf" hidden></label>
+        <button type="button" class="btn ai" id="stmt-ai" disabled>✦ ${t("readWithAI")}</button>
+      </div>
+      <p class="muted small" id="stmt-info">${t("stmtHelp")}</p>
+      <div id="stmt-out"></div>
+    </div>
+    <ul class="tx">${list.map((f) => `<li><span class="${f.amount < 0 ? "bad" : "good"}">${esc(kindLabel[f.kind] || f.kind)}</span> ${f.date} · ${money(f.amount, f.currency)}${f.note ? ` <span class="muted small">· ${esc(f.note)}</span>` : ""}
       <button class="link" data-delflow="${esc(f.id)}" data-flowacc="${esc(acc.id)}">${t("delete")}</button></li>`).join("") || `<li class="muted">${t("none")}</li>`}</ul>
 
     <h3>${t("accountSettings")}</h3>
@@ -1115,6 +1124,7 @@ function openAccount(accId) {
     toast(t("txSaved"), "good");
     openAccount(acc.id);
   };
+  setupStatement(acc);
   $("#acc-form").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -1127,6 +1137,84 @@ function openAccount(accId) {
       syncCash(st);
     });
     toast(t("settingsSaved"), "good");
+    openAccount(acc.id);
+  };
+}
+
+// relevé PDF → mouvements proposés par l'IA → vous cochez → ajoutés au compte
+function setupStatement(acc) {
+  let pdf = null;
+  const info = $("#stmt-info"), btn = $("#stmt-ai"), out = $("#stmt-out");
+  $("#stmt-file").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    btn.disabled = true; out.innerHTML = "";
+    info.textContent = t("pdfReading");
+    try {
+      const ai = await loadAI();
+      pdf = await ai.pdfText(file);
+      info.textContent = pdf.text.length >= 200
+        ? t("pdfReady", { f: file.name, p: pdf.pages, n: Math.round(Math.min(pdf.text.length, 120000) / 4).toLocaleString(locale()) })
+        : t("pdfScanned", { f: file.name });
+      btn.disabled = false;
+    } catch (err) { info.textContent = err.message; }
+  };
+  btn.onclick = async () => {
+    const missing = aiMissing(getState().settings);
+    if (missing) { out.innerHTML = `<div class="alert">${esc(t(missing))}</div>`; return; }
+    if (!pdf) return;
+    btn.disabled = true;
+    out.innerHTML = `<p class="muted">${t("aiRunning")}</p>`;
+    try {
+      const ai = await loadAI();
+      const r = await ai.readStatement({ text: pdf.text, bytes: pdf.bytes, accountName: accName(acc), accountType: isSavings(acc) ? "savings" : "broker" });
+      showStatement(acc, r);
+    } catch (err) {
+      out.innerHTML = `<div class="alert">${esc(err.message)}</div>`;
+    } finally { btn.disabled = false; }
+  };
+}
+
+function showStatement(acc, r) {
+  const s = getState(), base = s.settings.baseCurrency;
+  const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+  const cur = (c) => (/^[A-Z]{3}$/.test(String(c || "").toUpperCase()) ? String(c).toUpperCase() : /^[A-Z]{3}$/.test(String(r.devise || "").toUpperCase()) ? r.devise.toUpperCase() : base);
+  const map = { VERSEMENT: ["DEP", 1], RETRAIT: ["WD", -1], INTERETS_DIVIDENDES: ["DIV", 1], FRAIS: ["DIV", -1] };
+  const key = (f) => [f.date, f.kind, (Math.round(f.amount * 100) / 100).toFixed(2), f.currency].join("|");
+  const have = new Set((s.cashFlows || []).filter((f) => f.accountId === acc.id).map(key));
+  const items = (r.mouvements || []).filter((m) => isDate(m.date) && +m.montant > 0 && map[m.type]).map((m) => {
+    const [kind, sign] = map[m.type];
+    const f = { date: m.date, kind, amount: sign * Math.abs(+m.montant), currency: cur(m.devise), note: String(m.libelle || "").slice(0, 40) };
+    return { f, dup: have.has(key(f)), fee: m.type === "FRAIS" };
+  });
+  // solde de début du relevé : utile comme « versement initial » si rien n'est saisi avant cette date
+  const earlier = (s.cashFlows || []).some((f) => f.accountId === acc.id && isDate(r.debut_periode) && f.date < r.debut_periode);
+  const opening = r.solde_debut > 0 && isDate(r.debut_periode) && !earlier
+    ? { date: r.debut_periode, kind: "DEP", amount: Math.round(r.solde_debut * 100) / 100, currency: cur(r.devise), note: t("openingBalance") } : null;
+  const kindLabel = { DEP: t("flowDep"), WD: t("flowWd"), DIV: t("flowDiv") };
+  const out = $("#stmt-out");
+  out.innerHTML = `<div class="stmt-res">
+    <p class="small">${isDate(r.debut_periode) ? t("stmtPeriod", { a: r.debut_periode, b: r.fin_periode || "?" }) : ""}
+      ${r.solde_fin ? ` · ${t("stmtClosing")} <b>${money(r.solde_fin, cur(r.devise))}</b>` : ""}</p>
+    ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ""}
+    <form id="stmt-form">
+      ${opening ? `<label class="check"><input type="checkbox" name="open" checked> ${t("useOpening", { m: money(opening.amount, opening.currency), d: opening.date })}</label>` : ""}
+      ${items.map((x, i) => `<label class="check ${x.dup ? "muted" : ""}"><input type="checkbox" name="m${i}" ${x.dup ? "" : "checked"}>
+        <span><span class="${x.f.amount < 0 ? "bad" : "good"}">${esc(x.fee ? t("flowFee") : kindLabel[x.f.kind])}</span> ${x.f.date} · <b>${money(x.f.amount, x.f.currency)}</b>
+        <span class="muted small">${esc(x.f.note)}${x.dup ? " · " + t("alreadyThere") : ""}</span></span></label>`).join("") || `<p class="muted">${t("stmtNothing")}</p>`}
+      ${items.length || opening ? `<button class="btn primary">${t("addSelected")}</button>` : ""}
+    </form>
+    <p class="muted small">${t("aiTokens", { n: (r._tokens || 0).toLocaleString(locale()) })}${r._cached ? " · " + t("fromCache") : ""}</p>
+  </div>`;
+  const form = $("#stmt-form");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const add = items.filter((x, i) => f.get("m" + i)).map((x) => x.f);
+    if (opening && f.get("open")) add.unshift(opening);
+    if (!add.length) return;
+    update((st) => { for (const fl of add) st.cashFlows.push({ id: uid(), accountId: acc.id, ...fl }); });
+    toast(t("flowsAdded", { n: add.length }), "good");
     openAccount(acc.id);
   };
 }
