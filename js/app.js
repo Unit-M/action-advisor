@@ -161,6 +161,17 @@ function compute() {
       settings: st,
       alert: s.alerts[r.id],
     });
+    // signal d'achat bloqué faute de liquidités : l'épargne suffirait-elle ? (calcul local, sans IA)
+    const sav = accounts().filter(isSavings).reduce((n, a) => n + accCash(a), 0);
+    if (sav > 0 && r.a.qty === 0 && (r.a.action === "WAIT" || r.a.action === "HOLD") && r.a.score >= st.buyScore && r.price) {
+      const alt = advise({ candles: r.candles, news: cachedNews(r.asset), position: r.position, portfolioValue: totalBase / r.fx,
+        cash: (viewCash() + sav) / r.fx, settings: st, alert: s.alerts[r.id] });
+      if (alt.qty > 0) {
+        const amt = alt.qty * r.price * r.fx;
+        r.a.reasons.unshift({ pts: 0, key: true, txt: t("k_fromSavings", { n: alt.qty, amt: money(amt, st.baseCurrency) }) });
+        r.a.fromSavings = { qty: alt.qty, amt };
+      }
+    }
     // placement à valeur manuelle : pas de cours quotidien, donc pas de conseil
     if (r.asset.manual) r.a = { action: "HOLD", qty: 0, score: 0, reasons: [{ pts: 0, txt: t("manualNoAdvice") }], ind: null, levels: {}, price: r.price, alerts: [], urgent: false };
   }
@@ -238,7 +249,9 @@ function render() {
     ${statusHtml}`;
   } else
   $("#summary").innerHTML = `${accFilter()}
-    <div class="kpi"><span>${term("totalValue", t("totalValue"))}</span><b>${money(data.totalBase, s.settings.baseCurrency)}</b></div>
+    ${viewAcc() === "all" && hasSavings()
+      ? `<div class="kpi"><span>${term("wealth", t("wealth"))}</span><b>${money(data.totalBase + viewSavings(), s.settings.baseCurrency)}</b></div>`
+      : `<div class="kpi"><span>${term("totalValue", t("totalValue"))}</span><b>${money(data.totalBase, s.settings.baseCurrency)}</b></div>`}
     <div class="kpi"><span>${term("unrealized", t("unrealized"))}</span><b class="${tone(gain)}">${money(gain, s.settings.baseCurrency)}</b></div>
     <div class="kpi"><span>${term("cash", t("cash"))}</span><b>${money(viewCash(), s.settings.baseCurrency)}</b></div>
     ${statusHtml}`;
@@ -540,6 +553,8 @@ function allocHtml(held) {
   const items = held.filter((r) => r.price != null).map((r) => ({ asset: r.asset, label: r.asset.symbol, v: r.position.qty * r.price * r.fx }));
   const cash = viewCash();
   if (cash > 0) items.push({ asset: null, label: t("cash"), v: cash });
+  const sav = viewSavings();
+  if (sav > 0) items.push({ asset: null, label: t("savings"), v: sav, sav: true });
   const total = items.reduce((n, x) => n + x.v, 0);
   if (items.length < 2 || !(total > 0)) return "";
   items.sort((a, b) => b.v - a.v);
@@ -547,7 +562,7 @@ function allocHtml(held) {
   return `<section class="chart-box alloc">
     <div class="pf-title"><b>${t("allocTitle")}</b> <span class="muted small">${money(total, base)}</span></div>
     ${items.map((x) => `<div class="arow">
-      ${x.asset ? logo(x.asset) : `<span class="logo" style="--h:140" aria-hidden="true"><i>€</i></span>`}
+      ${x.asset ? logo(x.asset) : `<span class="logo" style="--h:${x.sav ? 45 : 140}" aria-hidden="true"><i>${x.sav ? "🐷" : "€"}</i></span>`}
       <div class="amain"><div class="atop"><b>${esc(x.label)}</b><span><b>${num((x.v / total) * 100, 1)} %</b> <span class="muted small">${money(x.v, base)}</span></span></div>
         <div class="abar"><div style="width:${((x.v / max) * 100).toFixed(1)}%"></div></div></div>
     </div>`).join("")}
@@ -597,8 +612,7 @@ function drawPortfolio() {
   }
   // versements / retraits des comptes affichés : ces comptes sont « suivis » (valeur = actions + espèces)
   const v = viewAcc();
-  const savIds = new Set(accounts().filter(isSavings).map((a) => a.id));
-  const flows = (s.cashFlows || []).filter((f) => (v === "all" || f.accountId === v) && !savIds.has(f.accountId));
+  const flows = (s.cashFlows || []).filter((f) => v === "all" || f.accountId === v);
   const tracked = new Set(flows.map((f) => f.accountId));
   // « Tout » : avant les 2 ans de cours journaliers, on complète avec 1 point par semaine
   const weeklyMissing = [];

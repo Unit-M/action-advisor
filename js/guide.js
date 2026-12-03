@@ -7,7 +7,8 @@ export const TERMS = {
   posValue: { fr: ["Valeur", "Quantité × cours actuel : ce que vaut votre ligne aujourd'hui."], en: ["Value", "Quantity × current price: what your position is worth today."] },
   unrealized: { fr: ["Plus-value latente", "Gain ou perte « sur le papier ». Il ne devient réel que si vous vendez."], en: ["Unrealized gain/loss", "Gain or loss \"on paper\". It only becomes real when you sell."] },
   cash: { fr: ["Liquidités", "Argent non investi sur votre compte titres (bourse). C'est avec cet argent que l'app calcule combien vous pouvez acheter."], en: ["Cash", "Money not invested in your brokerage account. The app uses it to work out how much you can buy."] },
-  savings: { fr: ["Épargne", "Argent de vos comptes d'épargne (livret, compte bancaire…). Il est compté à part : ni dans la valeur du portefeuille, ni dans les conseils d'achat."], en: ["Savings", "Money in your savings accounts (bank account…). Counted separately: not in the portfolio value nor in buy advice."] },
+  savings: { fr: ["Épargne", "Argent de vos comptes d'épargne (livret, compte bancaire…). Dans l'onglet « Tous », il s'ajoute au patrimoine et à la répartition. Il ne sert pas directement aux achats, mais si un bon achat est bloqué faute de liquidités, l'app vous dit combien transférer depuis l'épargne."], en: ["Savings", "Money in your savings accounts (bank account…). In the “All” view it is added to your net worth and allocation. It isn't used directly for buying, but if a good buy is blocked for lack of cash, the app tells you how much to transfer from savings."] },
+  wealth: { fr: ["Patrimoine", "Tout votre argent : actions + liquidités des comptes titres + épargne. Affiché dans « Tous » quand vous avez un compte d'épargne."], en: ["Net worth", "All your money: shares + brokerage cash + savings. Shown in “All” when you have a savings account."] },
   totalValue: { fr: ["Valeur totale", "Valeur de toutes vos actions + vos liquidités, dans votre devise de base."], en: ["Total value", "Value of all your shares + your cash, in your base currency."] },
   quantity: { fr: ["Quantité", "Nombre d'actions que vous possédez (peut être fractionnaire, ex. 1,04)."], en: ["Quantity", "Number of shares you own (can be fractional, e.g. 1.04)."] },
   // --- graphique ---
@@ -38,7 +39,7 @@ export const TERMS = {
 };
 
 export const SECTIONS = [
-  { fr: "Votre portefeuille", en: "Your portfolio", keys: ["avgCost", "posValue", "quantity", "unrealized", "cash", "savings", "totalValue", "invested", "perfPf", "pnl"] },
+  { fr: "Votre portefeuille", en: "Your portfolio", keys: ["avgCost", "posValue", "quantity", "unrealized", "cash", "savings", "wealth", "totalValue", "invested", "perfPf", "pnl"] },
   { fr: "Le graphique", en: "The chart", keys: ["price", "ma50", "ma200", "stop", "buySell"] },
   { fr: "Les conseils", en: "The advice", keys: ["buyTiming", "score", "target", "buyZone", "actions"] },
   { fr: "Les indicateurs", en: "The indicators", keys: ["rsi", "atr", "macd", "bollinger", "high52", "low52", "perf", "volatility", "news"] },
@@ -91,7 +92,8 @@ const FA = {
   posValue: ["ارزش", "تعداد × قیمت فعلی: ارزش امروز این سهم در سبد شما."],
   unrealized: ["سود/زیان باز", "سود یا زیان «روی کاغذ». فقط وقتی بفروشید واقعی می‌شود."],
   cash: ["نقدینگی", "پولی در حساب کارگزاری شما که سرمایه‌گذاری نشده است. برنامه با آن حساب می‌کند چقدر می‌توانید بخرید."],
-  savings: ["پس‌انداز", "پول حساب‌های پس‌انداز شما. جداگانه حساب می‌شود: نه در ارزش سبد و نه در توصیه‌های خرید."],
+  savings: ["پس‌انداز", "پول حساب‌های پس‌انداز شما. در «همه» به دارایی کل و ترکیب سبد اضافه می‌شود. اگر خرید خوبی به‌خاطر کمبود نقدینگی ممکن نباشد، برنامه می‌گوید چقدر از پس‌انداز منتقل کنید."],
+  wealth: ["دارایی کل", "همهٔ پول شما: سهام + نقدینگی کارگزاری + پس‌انداز."],
   totalValue: ["ارزش کل", "ارزش همهٔ سهام شما + نقدینگی، به ارز پایه."],
   quantity: ["تعداد", "تعداد سهامی که دارید (می‌تواند کسری باشد، مثلاً ۱٫۰۴)."],
   price: ["قیمت", "قیمت سهم (خط سفید). روی نمودار: قیمت پایانی هر روز."],
