@@ -425,13 +425,7 @@ function renderSettings() {
     <h3>${t("language")}</h3>
     <label>${t("language")}<select name="lang">${LANGS.map((l) => `<option value="${l.id}" ${l.id === (st.lang || "fr") ? "selected" : ""}>${l.label}</option>`).join("")}</select></label>
 
-    <h3>${t("accountsTitle")}</h3>
-    <p class="muted small">${t("accountsHelp2")}</p>
-    <ul class="acclist">${accounts().map((a) => `<li><button type="button" class="accitem" data-accopen="${esc(a.id)}">
-      <span class="logo" style="--h:${isSavings(a) ? 45 : 140}" aria-hidden="true"><i>${isSavings(a) ? "🐷" : "📈"}</i></span>
-      <span class="amain"><b>${esc(accName(a))}</b><span class="muted small">${t(isSavings(a) ? "typeSavings" : "typeBroker")}</span></span>
-      <b>${money(accCash(a), st.baseCurrency)}</b><span class="muted">›</span></button></li>`).join("")}</ul>
-    <button type="button" class="btn" data-newacc>${t("addAccount")}</button>
+    <h3>${t("currencyL")}</h3>
     <label>${t("baseCurrency")}<select name="baseCurrency">${["EUR", "USD", "GBP", "CHF"].map((c) => `<option ${c === st.baseCurrency ? "selected" : ""}>${c}</option>`).join("")}</select></label>
 
     <h3>${t("riskRules")}</h3>
@@ -1077,7 +1071,7 @@ function openAccount(accId) {
   const kindLabel = { DEP: t("flowDep"), WD: t("flowWd"), DIV: t("flowDiv") };
   dlg.innerHTML = `<div class="sheet">
     <header><button class="close" data-close aria-label="${t("close")}">✕</button><h2>${sv ? "🐷" : "📈"} ${esc(accName(acc))}</h2></header>
-    ${accounts().length > 1 ? `<button type="button" class="link small" data-accopen="all">‹ ${t("accountsTitle")}</button>` : ""}
+    <button type="button" class="link small" data-accopen="all">‹ ${t("accountsTitle")}</button>
     <div class="autocash big"><span>${t(sv ? "balance" : "availableCash")}</span><b class="${cc && cc.total < 0 ? "bad" : ""}">${money(cc ? cc.total : Number(acc.cash) || 0, base)}</b>
       ${cc && Object.keys(cc.byCur).some((c) => c !== base) ? `<span class="muted small">(${Object.entries(cc.byCur).map(([c, v]) => money(v, c)).join(" + ")})</span>` : ""}
       <p class="muted small">${cc ? t(cc.total < 0 ? "cashNegative" : sv ? "savingsAuto" : "cashAuto") + (cc.missingFx ? " " + t("cashFxMissing") : "") : t(sv ? "savingsManual" : "cashManual")}</p></div>
