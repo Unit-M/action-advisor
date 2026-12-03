@@ -283,3 +283,7 @@ table.ind td:nth-child(odd) { color: var(--muted); }
 #add .btn.bad { width: 100%; margin-top: 16px; }
 button.icon#acc-btn { font-size: 18px; }
 .summary[hidden], button.icon[hidden] { display: none !important; }
+/* iOS (appli sur l'écran d'accueil, barre d'état translucide) : page courte → la barre d'onglets fixe remontait
+   d'une hauteur de barre d'état, laissant un vide noir en bas. La page doit toujours couvrir tout l'écran. */
+html { min-height: calc(100% + env(safe-area-inset-top)); }
+body { min-height: 100dvh; box-sizing: border-box; }
