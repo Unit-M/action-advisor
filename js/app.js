@@ -240,8 +240,7 @@ function render() {
   $("#summary").innerHTML = `${accFilter()}
     <div class="kpi"><span>${term("totalValue", t("totalValue"))}</span><b>${money(data.totalBase, s.settings.baseCurrency)}</b></div>
     <div class="kpi"><span>${term("unrealized", t("unrealized"))}</span><b class="${tone(gain)}">${money(gain, s.settings.baseCurrency)}</b></div>
-    <div class="kpi"><span>${term("cash", t("cash"))}</span><b>${money(viewCash(), s.settings.baseCurrency)}</b>
-      ${viewAcc() === "all" && hasSavings() ? `<small>${term("savings", t("savings"))} <bdi>${money(viewSavings(), s.settings.baseCurrency)}</bdi></small>` : ""}</div>
+    <div class="kpi"><span>${term("cash", t("cash"))}</span><b>${money(viewCash(), s.settings.baseCurrency)}</b></div>
     ${statusHtml}`;
   $("#refresh").disabled = busy;
 
