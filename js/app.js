@@ -692,16 +692,19 @@ function plotPortfolio(pts, hideCost = false) {
   const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
   const X = (i) => (i / (n - 1)) * W, Y = (v) => H - 6 - ((v - min) / span) * (H - 12);
   const line = (key) => pts.map((p, i) => `${X(i).toFixed(1)},${Y(p[key]).toFixed(1)}`).join(" ");
-  const up = sum.pnl >= 0;
+  const last = pts[n - 1];
+  const up = intraday ? sum.pnl >= 0 : last.value >= last.cost;
   const fill = `M0,${H} ` + pts.map((p, i) => `L${X(i).toFixed(1)},${Y(p.value).toFixed(1)}`).join(" ") + ` L${W},${H} Z`;
   area.innerHTML = `<svg class="chart ${up ? "up" : "down"}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
       <path class="fill" d="${fill}"/>${intraday ? "" : `<polyline class="inv" points="${line("cost")}"/>`}<polyline class="price" points="${line("value")}"/>
       <line class="cross" id="pf-cross" x1="0" x2="0" y1="0" y2="${H}" visibility="hidden"/></svg><div class="cross-dot" id="pf-dot" hidden></div>`;
   const sign = (v) => (v >= 0 ? "+" : "");
   const show = (i) => {
-    const p = pts[i], d = p.pnl - pts[0].pnl;
+    // écart avec la ligne pointillée « investi » à cette date (ce que l'œil compare sur la courbe) ;
+    // 1 jour (pas de ligne investi) : variation depuis le début de la journée
+    const p = pts[i], d = intraday ? p.pnl - pts[0].pnl : p.value - p.cost;
     $("#pf-val").textContent = money(p.value, base);
-    const c = $("#pf-chg"); c.textContent = `${sign(d)}${money(d, base)}`; c.className = tone(d);
+    const c = $("#pf-chg"); c.textContent = `${sign(d)}${money(d, base)}${intraday ? "" : " " + t("vsInvested")}`; c.className = tone(d);
     $("#pf-date").textContent = p.label || new Date(p.date + "T12:00:00").toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
   };
   show(n - 1);

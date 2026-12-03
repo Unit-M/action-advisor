@@ -91,6 +91,7 @@ const D = {
   savings: ["Épargne", "Savings", "پس‌انداز"],
   savingsAccount: ["Livret, compte bancaire…", "Savings, bank account…", "پس‌انداز، حساب بانکی…"],
   balance: ["Solde", "Balance", "موجودی"],
+  vsInvested: ["vs investi", "vs invested", "نسبت به سرمایه"],
   stmtTitle: ["Importer un relevé (PDF)", "Import a statement (PDF)", "وارد کردن صورت‌حساب (PDF)"],
   pickPdf: ["Choisir le PDF", "Choose the PDF", "انتخاب PDF"],
   readWithAI: ["Lire avec l'IA", "Read with AI", "خواندن با هوش مصنوعی"],
