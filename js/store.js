@@ -140,7 +140,18 @@ function mergeImport(s) {
     }
     return a;
   };
-  for (const a of s.accounts || []) { const acc = accByName(a.name); if (isFinite(a.cash) && a.cash !== "") acc.cash = +a.cash; if (a.type === "savings" && !state.transactions.some((x) => x.accountId === acc.id)) acc.type = "savings"; }
+  // replace: true → les opérations et mouvements déjà saisis pour ce compte sont effacés puis remplacés par ceux du fichier
+  // (relevé complet « depuis le début » : évite les doublons et les écarts avec une saisie précédente)
+  let replaced = 0;
+  for (const a of s.accounts || []) {
+    if (a.replace !== true) continue;
+    const acc = accByName(a.name), first = state.accounts[0].id;
+    const mine = (x) => (x.accountId || first) === acc.id;
+    replaced += state.transactions.filter(mine).length + state.cashFlows.filter(mine).length;
+    state.transactions = state.transactions.filter((x) => !mine(x));
+    state.cashFlows = state.cashFlows.filter((x) => !mine(x));
+  }
+  for (const a of s.accounts || []) { const acc = accByName(a.name); if (isFinite(a.cash) && a.cash !== "") acc.cash = +a.cash; if (a.type === "savings" && !state.transactions.some((x) => x.accountId === acc.id)) acc.type = "savings"; if (a.type === "broker") acc.type = "broker"; }
   const meta = Object.fromEntries((s.assets || []).map((a) => [String(a.symbol || "").toUpperCase(), a]));
   const ensureAsset = (sym) => {
     const id = assetId(sym, "");
@@ -166,13 +177,13 @@ function mergeImport(s) {
     if (!f.date || !isFinite(f.amount)) continue;
     const kind = ["DEP", "WD", "DIV"].includes(f.kind) ? f.kind : (+f.amount < 0 ? "WD" : "DEP");
     const amount = kind === "WD" ? -Math.abs(+f.amount) : Math.abs(+f.amount);
-    const fl = { id: uid(), accountId: accByName(f.account).id, date: f.date, kind, amount, currency: f.currency || state.settings.baseCurrency };
+    const fl = { id: uid(), accountId: accByName(f.account).id, date: f.date, kind, amount, currency: f.currency || state.settings.baseCurrency, ...(f.note ? { note: String(f.note).slice(0, 40) } : {}) };
     if (haveFl.has(flKey(fl))) continue;
     haveFl.add(flKey(fl)); state.cashFlows.push(fl); nFl++;
   }
   state.settings.cash = Math.round(state.accounts.reduce((n, a) => n + (Number(a.cash) || 0), 0) * 100) / 100;
   save();
-  return { merged: true, tx: nTx, flows: nFl };
+  return { merged: true, tx: nTx, flows: nFl, replaced };
 }
 
 // ---- Cache générique avec durée de vie ----
