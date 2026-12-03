@@ -708,7 +708,7 @@ function plotPortfolio(pts, hideCost = false) {
       <line class="cross" id="pf-cross" x1="0" x2="0" y1="0" y2="${H}" visibility="hidden"/></svg><div class="cross-dot" id="pf-dot" hidden></div>
       ${pinned ? `<div class="inv-pin ${pinY > 10 ? "bottom" : "top"}">${pinY > 10 ? "↓" : "↑"} ${t("invested")} ${money(last.cost, base)}</div>` : ""}`;
   const sign = (v) => (v >= 0 ? "+" : "");
-  const show = (i) => {
+  let show = (i) => {
     // écart avec la ligne pointillée « investi » à cette date (ce que l'œil compare sur la courbe) ;
     // 1 jour (pas de ligne investi) : variation depuis le début de la journée
     // 1 jour : la ligne n'est pas dessinée (elle écraserait les petites variations de la journée), mais l'écart est affiché pareil
@@ -717,11 +717,20 @@ function plotPortfolio(pts, hideCost = false) {
     const c = $("#pf-chg"); c.textContent = `${sign(d)}${money(d, base)}${p.cost != null ? " " + t("vsInvested") : ""}`; c.className = tone(d);
     $("#pf-date").textContent = p.label || new Date(p.date + "T12:00:00").toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
   };
+  // Performance et profit : du début de la période jusqu'au point touché (toute la période quand on lâche)
+  let kpiAt = -1;
+  const kpis = (i) => {
+    if (i === kpiAt) return;
+    kpiAt = i;
+    const sm = i >= 1 ? summarize(pts.slice(0, i + 1)) : { perf: 0, pnl: 0, realized: 0, unrealized: 0 };
+    $("#pf-kpis").innerHTML = `
+    <div class="kpi"><span>${term("perfPf", t("performance"))}</span><b class="${tone(sm.perf)}">${pctTxt(sm.perf)}</b></div>
+    <div class="kpi"><span>${term("pnl", t("pnl"))}</span><b class="${tone(sm.pnl)}">${sign(sm.pnl)}${money(sm.pnl, base)}</b>
+      <small class="muted">${money(sm.realized, base)} ${t("realizedW")} · ${money(sm.unrealized, base)} ${t("unrealizedW")}</small></div>`;
+  };
+  const show0 = show;
+  show = (i) => { show0(i); kpis(i); };
   show(n - 1);
-  $("#pf-kpis").innerHTML = `
-    <div class="kpi"><span>${term("perfPf", t("performance"))}</span><b class="${tone(sum.perf)}">${pctTxt(sum.perf)}</b></div>
-    <div class="kpi"><span>${term("pnl", t("pnl"))}</span><b class="${tone(sum.pnl)}">${sign(sum.pnl)}${money(sum.pnl, base)}</b>
-      <small class="muted">${money(sum.realized, base)} ${t("realizedW")} · ${money(sum.unrealized, base)} ${t("unrealizedW")}</small></div>`;
   const svg = area.querySelector("svg"), cross = $("#pf-cross"), dot = $("#pf-dot");
   const onMove = (ev) => {
     const r = svg.getBoundingClientRect();
