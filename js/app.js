@@ -351,6 +351,8 @@ function renderPortfolio({ rows }) {
       ${r.a.urgent ? `<div class="alert">${r.a.alerts.map(esc).join(" · ")}</div>` : ""}
     </li>`;
   }).join("");
+  // vue « Tous » : synthèse seulement (courbe + répartition, dont chaque ligne ouvre la fiche) ; les listes restent dans chaque compte et dans Signaux
+  if (viewAcc() === "all" && held.length) return `${visibleTx().length ? pfShell() : ""}${allocHtml(held)}<p class="muted small">${t("allHint")}</p>`;
   return `${visibleTx().length ? pfShell() : ""}${allocHtml(held)}${held.length ? `<h3>${t("myPositions")}</h3><ul class="list">${heldHtml}</ul>` : `<p class="muted">${t("noPositionYet")}</p>`}
     ${watched.length ? `<h3>${t("watchlist")}</h3><ul class="list">${watchHtml}</ul>` : ""}`;
 }
@@ -539,7 +541,7 @@ const pfTried = new Set();
 let pfLoading = false;
 function pfShell() {
   return `<section class="chart-box pf" id="pf-box">
-    <div class="pf-title"><b>${t("pfTitle")}</b></div>
+    <div class="pf-title"><b>${t("pfTitle")}</b>${hasSavings() ? ` <span class="muted small">${t("excludingSavings")}</span>` : ""}</div>
     <div class="periods">${Object.keys(PF_DAYS).map((p) => `<button type="button" class="period ${p === view.pfPeriod ? "active" : ""}" data-pfperiod="${p}">${esc(periodLabel(p))}</button>`).join("")}</div>
     <div class="chart-head"><b id="pf-val"></b> <span id="pf-chg"></span> <span class="muted small" id="pf-date"></span></div>
     <div id="pf-area" class="chart-area"><div class="chart-msg muted">${t("loading")}</div></div>
@@ -550,22 +552,29 @@ function pfShell() {
 // répartition : valeur de chaque ligne (et des liquidités) en % du total
 function allocHtml(held) {
   const base = getState().settings.baseCurrency;
-  const items = held.filter((r) => r.price != null).map((r) => ({ asset: r.asset, label: r.asset.symbol, v: r.position.qty * r.price * r.fx }));
+  // deux groupes qui partagent le même total : la bourse (actions + liquidités) et l'épargne (un compte par ligne)
+  const stocks = held.filter((r) => r.price != null).map((r) => ({ id: r.id, asset: r.asset, label: r.asset.symbol, v: r.position.qty * r.price * r.fx }));
   const cash = viewCash();
-  if (cash > 0) items.push({ asset: null, label: t("cash"), v: cash });
-  const sav = viewSavings();
-  if (sav > 0) items.push({ asset: null, label: t("savings"), v: sav, sav: true });
-  const total = items.reduce((n, x) => n + x.v, 0);
-  if (items.length < 2 || !(total > 0)) return "";
-  items.sort((a, b) => b.v - a.v);
-  const max = items[0].v;
+  if (cash > 0) stocks.push({ label: t("cash"), v: cash, icon: "€", h: 140 });
+  const savs = accounts().filter((a) => inView(a) && isSavings(a)).map((a) => ({ label: accName(a), v: accCash(a), icon: "🐷", h: 45 })).filter((x) => x.v > 0);
+  stocks.sort((a, b) => b.v - a.v); savs.sort((a, b) => b.v - a.v);
+  const all = [...stocks, ...savs];
+  const total = all.reduce((n, x) => n + x.v, 0);
+  if (all.length < 2 || !(total > 0)) return "";
+  const max = Math.max(...all.map((x) => x.v));
+  const pct = (v) => `${num((v / total) * 100, 1)} %`;
+  const row = (x) => `<div class="arow" ${x.id ? `data-open="${esc(x.id)}"` : ""}>
+      ${x.asset ? logo(x.asset) : `<span class="logo" style="--h:${x.h}" aria-hidden="true"><i>${x.icon}</i></span>`}
+      <div class="amain"><div class="atop"><b>${esc(x.label)}</b><span><b>${pct(x.v)}</b> <span class="muted small">${money(x.v, base)}</span></span></div>
+        <div class="abar ${x.icon === "🐷" ? "sav" : ""}"><div style="width:${((x.v / max) * 100).toFixed(1)}%"></div></div></div>
+    </div>`;
+  const group = (title, items) => {
+    const sum = items.reduce((n, x) => n + x.v, 0);
+    return `<div class="agroup"><span>${title}</span><span><b>${pct(sum)}</b> <span class="muted small">${money(sum, base)}</span></span></div>${items.map(row).join("")}`;
+  };
   return `<section class="chart-box alloc">
     <div class="pf-title"><b>${t("allocTitle")}</b> <span class="muted small">${money(total, base)}</span></div>
-    ${items.map((x) => `<div class="arow">
-      ${x.asset ? logo(x.asset) : `<span class="logo" style="--h:${x.sav ? 45 : 140}" aria-hidden="true"><i>${x.sav ? "🐷" : "€"}</i></span>`}
-      <div class="amain"><div class="atop"><b>${esc(x.label)}</b><span><b>${num((x.v / total) * 100, 1)} %</b> <span class="muted small">${money(x.v, base)}</span></span></div>
-        <div class="abar"><div style="width:${((x.v / max) * 100).toFixed(1)}%"></div></div></div>
-    </div>`).join("")}
+    ${savs.length ? (stocks.length ? group(t("stockMarket"), stocks) : "") + group(t("savings"), savs) : stocks.map(row).join("")}
   </section>`;
 }
 // taux de change du jour d (ou du dernier jour connu avant)
@@ -612,7 +621,7 @@ function drawPortfolio() {
   }
   // versements / retraits des comptes affichés : ces comptes sont « suivis » (valeur = actions + espèces)
   const v = viewAcc();
-  const flows = (s.cashFlows || []).filter((f) => v === "all" || f.accountId === v);
+  const flows = (s.cashFlows || []).filter((f) => (v === "all" || f.accountId === v) && !accounts().some((a) => a.id === f.accountId && isSavings(a)));
   const tracked = new Set(flows.map((f) => f.accountId));
   // « Tout » : avant les 2 ans de cours journaliers, on complète avec 1 point par semaine
   const weeklyMissing = [];
