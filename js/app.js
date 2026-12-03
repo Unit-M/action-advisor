@@ -73,6 +73,9 @@ let busy = false;
 // ---------- comptes (Revolut, PEA…) ----------
 const accounts = () => getState().accounts;
 const accName = (a) => a?.name || t("mainAccount");
+// deux sortes de comptes : « broker » = compte titres (actions + espèces pour acheter), « savings » = compte d'épargne (argent seulement)
+const isSavings = (a) => a?.type === "savings";
+const brokers = () => { const b = accounts().filter((a) => !isSavings(a)); return b.length ? b : accounts(); };
 const acctOf = (x) => x.accountId || accounts()[0].id;
 const viewAcc = () => { const v = getState().settings.viewAccount; return v && accounts().some((a) => a.id === v) ? v : "all"; };
 const visibleTx = () => { const v = viewAcc(); return v === "all" ? getState().transactions : getState().transactions.filter((x) => acctOf(x) === v); };
@@ -102,13 +105,18 @@ function computedCash(accId) {
 }
 const isTracked = (accId) => (getState().cashFlows || []).some((f) => f.accountId === accId);
 const accCash = (a) => { const c = computedCash(a.id); return c ? Math.max(0, c.total) : Number(a.cash) || 0; };
-const viewCash = () => { const v = viewAcc(); return accounts().filter((a) => v === "all" || a.id === v).reduce((n, a) => n + accCash(a), 0); };
+const inView = (a) => { const v = viewAcc(); return v === "all" || a.id === v; };
+// viewCash = espèces des comptes titres (servent à acheter) ; viewSavings = argent des comptes d'épargne (à part)
+const viewCash = () => accounts().filter((a) => inView(a) && !isSavings(a)).reduce((n, a) => n + accCash(a), 0);
+const viewSavings = () => accounts().filter((a) => inView(a) && isSavings(a)).reduce((n, a) => n + accCash(a), 0);
+const hasSavings = () => accounts().some(isSavings);
 const syncCash = (s) => { s.settings.cash = Math.round(s.accounts.reduce((n, a) => n + (Number(a.cash) || 0), 0) * 100) / 100; };
 function applyAccFields(s, f) {
   // le 1er compte garde son id : les anciennes opérations sans compte lui restent rattachées
   for (const a of s.accounts) {
-    const n = f.get("accname:" + a.id), c = f.get("acccash:" + a.id);
+    const n = f.get("accname:" + a.id), c = f.get("acccash:" + a.id), ty = f.get("acctype:" + a.id);
     if (n != null) a.name = String(n).trim();
+    if (ty === "savings" || ty === "broker") a.type = ty;
     if (c != null && c !== "") a.cash = Math.max(0, +c || 0);
   }
   syncCash(s);
@@ -216,7 +224,8 @@ function render() {
   $("#summary").innerHTML = `${accFilter()}
     <div class="kpi"><span>${term("totalValue", t("totalValue"))}</span><b>${money(data.totalBase, s.settings.baseCurrency)}</b></div>
     <div class="kpi"><span>${term("unrealized", t("unrealized"))}</span><b class="${tone(gain)}">${money(gain, s.settings.baseCurrency)}</b></div>
-    <div class="kpi"><span>${term("cash", t("cash"))}</span><b>${money(viewCash(), s.settings.baseCurrency)}</b></div>
+    <div class="kpi"><span>${term("cash", t("cash"))}</span><b>${money(viewCash(), s.settings.baseCurrency)}</b>
+      ${hasSavings() ? `<small>${term("savings", t("savings"))} <bdi>${money(viewSavings(), s.settings.baseCurrency)}</bdi></small>` : ""}</div>
     <div class="status">${busy ? `<span id="progress">${t("updatingShort")}</span>` : s.lastRefresh ? t("refreshedAgo", { ago: ago(s.lastRefresh) }) : t("neverRefreshed")}
       ${data.missingFx ? " · " + t("fxMissing") : ""}</div>`;
   $("#refresh").disabled = busy;
@@ -389,17 +398,20 @@ function renderSettings() {
     <h3>${t("money")}</h3>
     <h4>${t("accountsTitle")}</h4>
     <p class="muted small">${t("accountsHelp")}</p>
-    ${accounts().map((a) => { const cc = computedCash(a.id); return `<div class="accrow">
-      <label>${t("accountName")}<input name="accname:${esc(a.id)}" value="${esc(a.name || "")}" placeholder="${esc(t("mainAccount"))}"></label>
-      ${cc ? `<div class="autocash"><span>${t("availableCash")}</span> <b class="${cc.total < 0 ? "bad" : ""}">${money(cc.total, st.baseCurrency)}</b>
+    ${accounts().map((a) => { const cc = computedCash(a.id), sv = isSavings(a), hasTx = getState().transactions.some((x) => acctOf(x) === a.id); return `<div class="accrow ${sv ? "savings" : ""}">
+      <label>${t("accountName")}<input name="accname:${esc(a.id)}" value="${esc(a.name || "")}" placeholder="${esc(t(sv ? "savingsAccount" : "mainAccount"))}"></label>
+      <label>${t("accountType")}<select name="acctype:${esc(a.id)}" ${hasTx ? "disabled" : ""}>
+        <option value="broker" ${sv ? "" : "selected"}>${t("typeBroker")}</option>
+        <option value="savings" ${sv ? "selected" : ""}>${t("typeSavings")}</option></select></label>
+      ${cc ? `<div class="autocash"><span>${t(sv ? "balance" : "availableCash")}</span> <b class="${cc.total < 0 ? "bad" : ""}">${money(cc.total, st.baseCurrency)}</b>
         ${Object.keys(cc.byCur).length > 1 || Object.keys(cc.byCur).some((c) => c !== st.baseCurrency) ? `<span class="muted small">(${Object.entries(cc.byCur).map(([c, v]) => money(v, c)).join(" + ")})</span>` : ""}
-        <p class="muted small">${t(cc.total < 0 ? "cashNegative" : "cashAuto")}${cc.missingFx ? " " + t("cashFxMissing") : ""}</p></div>`
-      : `<label>${t("availableCash")}<input name="acccash:${esc(a.id)}" type="number" step="0.01" min="0" value="${esc(a.cash ?? 0)}"></label>
-      <p class="muted small">${t("cashManual")}</p>`}
+        <p class="muted small">${t(cc.total < 0 ? "cashNegative" : sv ? "savingsAuto" : "cashAuto")}${cc.missingFx ? " " + t("cashFxMissing") : ""}</p></div>`
+      : `<label>${t(sv ? "balance" : "availableCash")}<input name="acccash:${esc(a.id)}" type="number" step="0.01" min="0" value="${esc(a.cash ?? 0)}"></label>
+      <p class="muted small">${t(sv ? "savingsManual" : "cashManual")}</p>`}
       <button type="button" class="btn small" data-flows="${esc(a.id)}">${t("flowsBtn", { n: (getState().cashFlows || []).filter((f) => f.accountId === a.id).length })}</button>
       ${accounts().length > 1 ? `<button type="button" class="btn small" data-delacc="${esc(a.id)}" aria-label="${esc(t("delete"))}">✕</button>` : ""}
     </div>`; }).join("")}
-    <button type="button" class="btn" id="add-acc">${t("addAccount")}</button>
+    <div class="actions"><button type="button" class="btn" data-addacc="broker">${t("addBroker")}</button><button type="button" class="btn" data-addacc="savings">${t("addSavings")}</button></div>
     <label>${t("baseCurrency")}<select name="baseCurrency">${["EUR", "USD", "GBP", "CHF"].map((c) => `<option ${c === st.baseCurrency ? "selected" : ""}>${c}</option>`).join("")}</select></label>
 
     <h3>${t("riskRules")}</h3>
@@ -571,7 +583,8 @@ function drawPortfolio() {
   }
   // versements / retraits des comptes affichés : ces comptes sont « suivis » (valeur = actions + espèces)
   const v = viewAcc();
-  const flows = (s.cashFlows || []).filter((f) => v === "all" || f.accountId === v);
+  const savIds = new Set(accounts().filter(isSavings).map((a) => a.id));
+  const flows = (s.cashFlows || []).filter((f) => (v === "all" || f.accountId === v) && !savIds.has(f.accountId));
   const tracked = new Set(flows.map((f) => f.accountId));
   // « Tout » : avant les 2 ans de cours journaliers, on complète avec 1 point par semaine
   const weeklyMissing = [];
@@ -1060,7 +1073,7 @@ function openManualForm() {
       <label>${t("manualValue")}<input name="value" type="number" step="any" min="0" required></label>
       <label>${t("manualValueDate")}<input name="valueDate" type="date" required value="${today()}"></label>
       <label>${t("currencyL")}<select name="currency">${["EUR", "USD", "GBP", "CHF"].map((c) => `<option ${c === getState().settings.baseCurrency ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-      ${accounts().length > 1 ? `<label>${t("account")}<select name="account">${accounts().map((a) => `<option value="${esc(a.id)}" ${a.id === v ? "selected" : ""}>${esc(accName(a))}</option>`).join("")}</select></label>` : ""}
+      ${brokers().length > 1 ? `<label>${t("account")}<select name="account">${brokers().map((a) => `<option value="${esc(a.id)}" ${a.id === v ? "selected" : ""}>${esc(accName(a))}</option>`).join("")}</select></label>` : ""}
       <button class="btn primary">${t("save")}</button>
     </form></div>`;
   if (!dlg.open) dlg.showModal();
@@ -1070,7 +1083,7 @@ function openManualForm() {
     const name = String(f.get("name")).trim(), qty = +f.get("qty"), buy = +f.get("buy"), value = +f.get("value");
     if (!name || !(qty > 0) || !(buy > 0) || !(value > 0)) { toast(t("qtyPriceRequired"), "bad"); return; }
     const id = "MAN-" + uid();
-    const acc = f.get("account") || (v !== "all" ? v : accounts()[0].id);
+    const acc = f.get("account") || (brokers().some((a) => a.id === v) ? v : brokers()[0].id);
     update((s) => {
       s.assets[id] = { id, provider: "manual", manual: true, symbol: name.toUpperCase(), name: t("manualAsset"), exchange: "", currency: f.get("currency"), type: "Fonds" };
       s.transactions.push({ id: uid(), assetId: id, accountId: acc, type: "BUY", qty, price: buy, fees: 0, date: f.get("buyDate") });
@@ -1144,7 +1157,8 @@ function openTxForm(asset, type, a = null) {
   const last = cachedCandles(asset)?.at(-1)?.close;
   const v = viewAcc();
   const lastTx = [...getState().transactions].reverse().find((x) => x.assetId === asset.id);
-  const defAcc = v !== "all" ? v : lastTx ? acctOf(lastTx) : accounts()[0].id;
+  const okAcc = (id) => brokers().some((a) => a.id === id);
+  const defAcc = okAcc(v) ? v : lastTx && okAcc(acctOf(lastTx)) ? acctOf(lastTx) : brokers()[0].id;
   const txOfAcc = (acc) => getState().transactions.filter((x) => acctOf(x) === acc);
   const pos = computePositions(txOfAcc(defAcc))[asset.id];
   const suggestedQty = a && ((type === "BUY" && a.action.startsWith("BUY")) || (type === "SELL" && a.action.startsWith("SELL"))) ? a.qty : "";
@@ -1155,7 +1169,7 @@ function openTxForm(asset, type, a = null) {
       <label>${t("unitPrice", { c: esc(asset.currency || "") })}<input name="price" type="number" step="any" min="0" required value="${last ?? ""}"></label>
       <label>${t("feesLabel")}<input name="fees" type="number" step="any" min="0" value="0"></label>
       <label>${t("date")}<input name="date" type="date" required value="${today()}"></label>
-      ${accounts().length > 1 ? `<label>${t("account")}<select name="account">${accounts().map((a) => `<option value="${esc(a.id)}" ${a.id === defAcc ? "selected" : ""}>${esc(accName(a))}</option>`).join("")}</select></label>` : ""}
+      ${brokers().length > 1 ? `<label>${t("account")}<select name="account">${brokers().map((a) => `<option value="${esc(a.id)}" ${a.id === defAcc ? "selected" : ""}>${esc(accName(a))}</option>`).join("")}</select></label>` : ""}
       <label class="check" id="cash-check" ${isTracked(defAcc) ? "hidden" : ""}><input name="cash" type="checkbox" checked> ${t("updateCash")}</label>
       <p class="muted small" id="cash-auto" ${isTracked(defAcc) ? "" : "hidden"}>${t("cashAutoTx")}</p>
       <button class="btn primary">${t("save")}</button>
@@ -1204,10 +1218,11 @@ document.addEventListener("click", (e) => {
   if (dfl) { const acc = dfl.dataset.flowacc; update((s) => { s.cashFlows = s.cashFlows.filter((f) => f.id !== dfl.dataset.delflow); }); openFlows(acc); return; }
   const accb = e.target.closest("[data-acc]");
   if (accb) { update((s) => { s.settings.viewAccount = accb.dataset.acc; }); return; }
-  if (e.target.closest("#add-acc")) {
+  const adda = e.target.closest("[data-addacc]");
+  if (adda) {
     const form = $("#settings");
     const f = form ? new FormData(form) : null;
-    update((s) => { if (f) applyAccFields(s, f); s.accounts.push({ id: uid(), name: "", cash: 0 }); });
+    update((s) => { if (f) applyAccFields(s, f); s.accounts.push({ id: uid(), name: "", cash: 0, type: adda.dataset.addacc }); });
     if (form) delete $("#settings").dataset.dirty;
     render();
     return;
@@ -1270,7 +1285,7 @@ function importTemplate() {
     _instructions_pour_IA: [
       "Remplis ce fichier à partir du relevé de courtier fourni. Réponds UNIQUEMENT avec le JSON complet, valide, sans commentaire.",
       "Garde exactement les mêmes noms de champs. Supprime les exemples et mets les vraies données.",
-      "accounts : un objet par compte (nom libre, ex. « Revolut », « PEA BoursoBank ») ; cash = espèces non investies à la fin du relevé, dans la devise de base de l'utilisateur.",
+      "accounts : un objet par compte (nom libre, ex. « Revolut », « PEA BoursoBank ») ; cash = espèces non investies à la fin du relevé, dans la devise de base de l'utilisateur. type = \"broker\" pour un compte titres (actions), \"savings\" pour un compte d'épargne qui ne contient que de l'argent (supprimez l'exemple « Livret A » s'il n'y en a pas).",
       "assets : symbole au format Yahoo Finance — actions US sans suffixe (AAPL, NVDA) ; Paris .PA (AIR.PA, CW8.PA) ; Xetra .DE ; Amsterdam .AS ; Milan .MI ; Londres .L. currency = devise de cotation (EUR, USD…).",
       "transactions : type BUY ou SELL ; date AAAA-MM-JJ ; qty = nombre de titres (décimales autorisées) ; price = prix unitaire d'exécution dans la devise du titre ; fees = frais + commissions + taxes de l'opération ; account = nom exact d'un compte ci-dessus.",
       "Divisions d'actions (split) : ajuste qty et price des opérations ANTÉRIEURES au split (ex. split 10:1 → qty × 10, price ÷ 10) ; regroupement : l'inverse.",
@@ -1278,7 +1293,7 @@ function importTemplate() {
       "Vérification : en rejouant achats et ventes, les quantités finales doivent correspondre aux positions de fin du relevé.",
     ],
     _instructions_for_AI: "Fill this file from the attached broker statement. Reply ONLY with the complete valid JSON. Keep field names; replace the examples. Yahoo Finance symbols (US no suffix, Paris .PA, Xetra .DE). type BUY/SELL, dates YYYY-MM-DD, price per share in the asset currency, fees = all costs. cashFlows: DEP (+), WD (−), DIV (+). Adjust pre-split trades. Final quantities must match the statement's closing positions.",
-    accounts: [{ name: "Mon courtier", cash: 0 }],
+    accounts: [{ name: "Mon courtier", type: "broker", cash: 0 }, { name: "Livret A", type: "savings", cash: 0 }],
     assets: [
       { symbol: "NVDA", name: "NVIDIA", currency: "USD" },
       { symbol: "CW8.PA", name: "Amundi MSCI World", currency: "EUR" },

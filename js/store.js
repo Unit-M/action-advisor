@@ -140,7 +140,7 @@ function mergeImport(s) {
     }
     return a;
   };
-  for (const a of s.accounts || []) { const acc = accByName(a.name); if (isFinite(a.cash) && a.cash !== "") acc.cash = +a.cash; }
+  for (const a of s.accounts || []) { const acc = accByName(a.name); if (isFinite(a.cash) && a.cash !== "") acc.cash = +a.cash; if (a.type === "savings" && !state.transactions.some((x) => x.accountId === acc.id)) acc.type = "savings"; }
   const meta = Object.fromEntries((s.assets || []).map((a) => [String(a.symbol || "").toUpperCase(), a]));
   const ensureAsset = (sym) => {
     const id = assetId(sym, "");
