@@ -203,6 +203,15 @@ export function cacheSet(key, v) {
     try { localStorage.setItem("aa:c:" + key, JSON.stringify({ t: Date.now(), v })); } catch {}
   }
 }
+// Efface VOS données (comptes, opérations, versements, actions suivies, alertes) ; garde les réglages et les clés
+export function resetData() {
+  state = { ...blank(), settings: state.settings, aiUsage: state.aiUsage };
+  state.settings.cash = 0;
+  state.settings.viewAccount = "all";
+  purgeCache();
+  save();
+}
+
 export function purgeCache() {
   Object.keys(localStorage).filter((k) => k.startsWith("aa:c:")).forEach((k) => localStorage.removeItem(k));
 }

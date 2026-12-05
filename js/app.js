@@ -1,4 +1,4 @@
-import { getState, update, onChange, uid, upsertAsset, computePositions, exportJSON, importJSON, purgeCache, DEFAULT_SETTINGS, AI_MODELS, aiMissing } from "./store.js";
+import { getState, update, onChange, uid, upsertAsset, computePositions, exportJSON, importJSON, purgeCache, resetData, DEFAULT_SETTINGS, AI_MODELS, aiMissing } from "./store.js";
 import { searchSymbols, getCandles, getNews, cachedCandles, cachedNews, getFx, cachedFx, dataReady, getSeries, PERIODS, getFxSeries, cachedFxSeries, getWeekly, cachedWeekly, extendedPrice } from "./data.js";
 import { portfolioHistory, summarize } from "./history.js";
 import { advise, ACTIONS } from "./advisor.js";
@@ -487,7 +487,9 @@ function renderSettings() {
       <button type="button" class="btn" id="purge">${t("purge")}</button>
       <button type="button" class="btn" id="reset-rules">${t("resetRules")}</button>
     </div>
+    <p class="muted small">${t("purgeHelp")}</p>
     <p class="muted small">${t("localData")}</p>
+    <button type="button" class="btn bad" id="reset-data">${t("resetData")}</button>
     <p class="muted small">${t("templateHelp")}</p>
     <h3>${t("shareTitle")}</h3>
     <button type="button" class="btn primary" id="share-app">${t("shareBtn")}</button>
@@ -1562,9 +1564,15 @@ function importTemplate() {
 }
 
 document.addEventListener("click", (e) => {
-  const el = e.target.closest("#purge,#reset-rules");
+  const el = e.target.closest("#purge,#reset-rules,#reset-data");
   if (!el) return;
   if (el.id === "purge") { purgeCache(); toast(t("cacheCleared")); render(); }
+  if (el.id === "reset-data") {
+    if (!confirm(t("resetDataConfirm1")) || !confirm(t("resetDataConfirm2"))) return;
+    resetData();
+    view.detail = null; view.aiPortfolio = null;
+    toast(t("resetDataDone"), "good");
+  }
   if (el.id === "reset-rules") {
     const keep = ["lang", "dataProvider", "proxyUrl", "twelveDataKey", "finnhubKey", "anthropicKey", "openaiKey", "openaiModel", "aiProvider", "cash", "baseCurrency", "aiModel", "aiMonthlyTokenBudget"];
     update((s) => { for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) if (!keep.includes(k)) s.settings[k] = v; });
