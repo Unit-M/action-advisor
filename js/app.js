@@ -216,6 +216,20 @@ async function refreshAll(force = false) {
   }
 }
 
+// Taux de change manquants (nouvelle devise, nouveau titre…) : chargés en arrière-plan, puis on redessine.
+// Sans eux, un montant en $ serait compté comme s'il était en €.
+let fxLoading = false;
+async function ensureFx() {
+  if (fxLoading) return;
+  const s = getState(), base = s.settings.baseCurrency;
+  const curs = [...new Set([...Object.values(s.assets).map((a) => a.currency), ...(s.cashFlows || []).map((f) => f.currency)])]
+    .filter((c) => c && c !== base && cachedFx(c, base) == null);
+  if (!curs.length) return;
+  fxLoading = true;
+  try { await Promise.all(curs.map((c) => getFx(c, base).catch(() => null))); } finally { fxLoading = false; }
+  if (curs.some((c) => cachedFx(c, base) != null)) render();
+}
+
 // ---------- rendu ----------
 function renderChrome() {
   applyDocumentLang();
@@ -235,6 +249,7 @@ function render() {
   const s = getState();
   const data = compute();
   liveTotal = data.totalBase;
+  if (data.missingFx) ensureFx();
   const app = $("#app");
   renderChrome();
   const gain = data.totalBase - viewCash() - data.investedBase;
@@ -1657,6 +1672,7 @@ document.addEventListener("submit", (e) => {
   delete e.target.dataset.dirty;
   toast(t("settingsSaved"), "good");
   render();
+  ensureFx(); // nouvelle devise : charger tout de suite les taux de change manquants
 });
 
 document.addEventListener("change", (e) => {
