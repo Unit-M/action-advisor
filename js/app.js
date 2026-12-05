@@ -69,6 +69,7 @@ async function loadAsset(asset, force = false) {
 // ---------- calcul du tableau de bord (100 % local) ----------
 let view = { tab: "portfolio", detail: null, chartPeriod: "6M", pfPeriod: "1M" };
 let busy = false;
+let liveTotal = null; // « Valeur totale » de l'en-tête (actions + liquidités du compte affiché, hors épargne)
 
 // ---------- comptes (Revolut, PEA…) ----------
 const accounts = () => getState().accounts;
@@ -230,6 +231,7 @@ function renderChrome() {
 function render() {
   const s = getState();
   const data = compute();
+  liveTotal = data.totalBase;
   const app = $("#app");
   renderChrome();
   const gain = data.totalBase - viewCash() - data.investedBase;
@@ -683,6 +685,12 @@ async function drawPortfolioIntra(all, period) {
 
 function plotPortfolio(pts, hideCost = false) {
   const base = getState().settings.baseCurrency;
+  // dernier point = exactement la « Valeur totale » du haut (mêmes cours et même taux de change que l'en-tête) :
+  // l'historique utilise les cours de clôture et le taux du jour concerné, d'où de petits écarts sinon
+  if (pts.length >= 2 && liveTotal != null) {
+    const lp = pts[pts.length - 1], dv = liveTotal - lp.value;
+    pts = [...pts.slice(0, -1), { ...lp, value: liveTotal, pnl: lp.pnl + dv }];
+  }
   const area = $("#pf-area");
   if (pts.length < 2) { area.innerHTML = `<div class="chart-msg muted">${t(pfLoading ? "loading" : "pricesNotLoaded")}</div>`; return; }
   const sum = summarize(pts);
