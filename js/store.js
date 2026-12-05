@@ -163,23 +163,27 @@ function mergeImport(s) {
     return id;
   };
   const txKey = (x) => [x.accountId, x.assetId, x.date, x.type, +x.qty, +x.price].join("|");
-  const haveTx = new Set(state.transactions.map((x) => txKey({ ...x, accountId: x.accountId || state.accounts[0].id })));
+  // doublons : on ne saute une ligne du fichier que si elle est DÉJÀ dans l'app (compteur), pas si le fichier
+  // contient deux lignes identiques (ex. deux virements de 100 € le même jour)
+  const counter = (keys) => { const m = new Map(); for (const k of keys) m.set(k, (m.get(k) || 0) + 1); return m; };
+  const take = (m, k) => { const n = m.get(k) || 0; if (n > 0) { m.set(k, n - 1); return true; } return false; };
+  const haveTx = counter(state.transactions.map((x) => txKey({ ...x, accountId: x.accountId || state.accounts[0].id })));
   let nTx = 0, nFl = 0;
   for (const x of s.transactions || []) {
     if (!x.symbol || !x.date || !(+x.qty > 0) || !(+x.price > 0) || !["BUY", "SELL"].includes(x.type)) continue;
     const tr = { id: uid(), assetId: ensureAsset(String(x.symbol)), accountId: accByName(x.account).id, type: x.type, qty: +x.qty, price: +x.price, fees: +x.fees || 0, date: x.date };
-    if (haveTx.has(txKey(tr))) continue;
-    haveTx.add(txKey(tr)); state.transactions.push(tr); nTx++;
+    if (take(haveTx, txKey(tr))) continue;
+    state.transactions.push(tr); nTx++;
   }
   const flKey = (f) => [f.accountId, f.date, f.kind, f.amount, f.currency].join("|");
-  const haveFl = new Set(state.cashFlows.map(flKey));
+  const haveFl = counter(state.cashFlows.map(flKey));
   for (const f of s.cashFlows || []) {
     if (!f.date || !isFinite(f.amount)) continue;
     const kind = ["DEP", "WD", "DIV"].includes(f.kind) ? f.kind : (+f.amount < 0 ? "WD" : "DEP");
     const amount = kind === "WD" ? -Math.abs(+f.amount) : Math.abs(+f.amount);
     const fl = { id: uid(), accountId: accByName(f.account).id, date: f.date, kind, amount, currency: f.currency || state.settings.baseCurrency, ...(f.note ? { note: String(f.note).slice(0, 40) } : {}) };
-    if (haveFl.has(flKey(fl))) continue;
-    haveFl.add(flKey(fl)); state.cashFlows.push(fl); nFl++;
+    if (take(haveFl, flKey(fl))) continue;
+    state.cashFlows.push(fl); nFl++;
   }
   state.settings.cash = Math.round(state.accounts.reduce((n, a) => n + (Number(a.cash) || 0), 0) * 100) / 100;
   save();
