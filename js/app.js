@@ -6,6 +6,7 @@ import { scoreHeadline } from "./sentiment.js";
 import { sma } from "./indicators.js";
 import { t, LANGS, locale, applyDocumentLang, lang } from "./i18n.js";
 import { TERMS, SECTIONS, COURSE } from "./guide.js";
+import { isRevolutCSV, revolutToImport } from "./importers.js";
 
 // ---------- utilitaires ----------
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1124,7 +1125,7 @@ function openAccount(accId) {
     <div class="stmt">
       <h4>${t("stmtTitle")}</h4>
       <div class="actions">
-        <label class="btn">📄 ${t("pickPdf")}<input type="file" id="stmt-file" accept="application/pdf,.pdf" hidden></label>
+        <label class="btn">📄 ${t("pickPdf")}<input type="file" id="stmt-file" accept=".csv,text/csv,application/pdf,.pdf" hidden></label>
         <button type="button" class="btn ai" id="stmt-ai" disabled>✦ ${t("readWithAI")}</button>
       </div>
       <p class="muted small" id="stmt-info">${t("stmtHelp")}</p>
@@ -1180,7 +1181,18 @@ function setupStatement(acc) {
   $("#stmt-file").onchange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    btn.disabled = true; out.innerHTML = "";
+    btn.disabled = true; out.innerHTML = ""; pdf = null;
+    // CSV de courtier (Revolut) : lu directement sur le téléphone, sans IA
+    if (/\.csv$/i.test(file.name) || /csv/.test(file.type)) {
+      try {
+        const text = await file.text();
+        if (!isRevolutCSV(text)) { info.textContent = t("csvUnknown"); return; }
+        info.textContent = t("csvReading");
+        showCsvImport(acc, await revolutToImport(text, acc.name || ""), file.name);
+        info.textContent = t("csvReady", { f: file.name });
+      } catch (err) { info.textContent = err.message; }
+      return;
+    }
     info.textContent = t("pdfReading");
     try {
       const ai = await loadAI();
@@ -1204,6 +1216,28 @@ function setupStatement(acc) {
     } catch (err) {
       out.innerHTML = `<div class="alert">${esc(err.message)}</div>`;
     } finally { btn.disabled = false; }
+  };
+}
+
+function showCsvImport(acc, r, fname) {
+  const base = getState().settings.baseCurrency, sm = r.summary;
+  $("#stmt-out").innerHTML = `<div class="stmt-res">
+    <p class="small"><b>Revolut</b> · ${esc(fname)}${sm.from ? ` · ${t("stmtPeriod", { a: sm.from, b: sm.to })}` : ""}</p>
+    <p class="small">${t("csvCounts", { tx: sm.tx, f: sm.flows })}</p>
+    <p class="small">${t("cash")} : <b>${Object.entries(sm.cash).filter(([, v]) => Math.abs(v) >= 0.005).map(([c, v]) => money(v, c)).join(" + ") || money(0, base)}</b></p>
+    <ul class="tx">${sm.positions.map((p) => `<li><b>${esc(p.symbol)}</b> · ${num(p.qty, p.qty < 1 ? 4 : 2)}</li>`).join("")}</ul>
+    ${sm.skipped ? `<p class="muted small">${t("csvSkipped", { n: sm.skipped })}</p>` : ""}
+    <p class="muted small">${t("csvReplaceWarn", { a: esc(accName(acc)) })}</p>
+    <button type="button" class="btn primary" id="csv-apply">${t("csvApply")}</button>
+  </div>`;
+  $("#csv-apply").onclick = () => {
+    if (!confirm(t("csvConfirm", { a: accName(acc) }))) return;
+    try {
+      const res = importJSON(JSON.stringify(r.file));
+      toast(t("mergedImported", { tx: res.tx, f: res.flows }), "good");
+      openAccount(acc.id);
+      refreshAll().catch(() => {});
+    } catch (err) { toast(err.message, "bad"); }
   };
 }
 
