@@ -298,3 +298,4 @@ body { min-height: 100dvh; box-sizing: border-box; }
 /* 1 jour : ligne « investi » hors échelle, collée au bord avec son montant */
 .inv-pin { position: absolute; right: 4px; font-size: 11px; color: var(--muted); background: var(--card); padding: 0 4px; border-radius: 4px; pointer-events: none; }
 .inv-pin.bottom { bottom: 6px; } .inv-pin.top { top: 6px; }
+.stmt .actions .span2 { grid-column: 1 / -1; }

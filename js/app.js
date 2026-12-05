@@ -482,7 +482,6 @@ function renderSettings() {
     <div class="actions">
       <button type="submit" class="btn primary">${t("save")}</button>
       <button type="button" class="btn" id="export">${t("export")}</button>
-      <button type="button" class="btn" id="template">${t("templateBtn")}</button>
       <label class="btn">${t("import")}<input type="file" id="import" accept="application/json" hidden></label>
       <button type="button" class="btn" id="purge">${t("purge")}</button>
       <button type="button" class="btn" id="reset-rules">${t("resetRules")}</button>
@@ -490,7 +489,6 @@ function renderSettings() {
     <p class="muted small">${t("purgeHelp")}</p>
     <p class="muted small">${t("localData")}</p>
     <button type="button" class="btn bad" id="reset-data">${t("resetData")}</button>
-    <p class="muted small">${t("templateHelp")}</p>
     <h3>${t("shareTitle")}</h3>
     <button type="button" class="btn primary" id="share-app">${t("shareBtn")}</button>
   </form>`;
@@ -1127,9 +1125,11 @@ function openAccount(accId) {
     <div class="stmt">
       <h4>${t("stmtTitle")}</h4>
       <div class="actions">
-        <label class="btn">📄 ${t("pickPdf")}<input type="file" id="stmt-file" accept=".csv,text/csv,application/pdf,.pdf" hidden></label>
+        <label class="btn">📄 ${t("pickPdf")}<input type="file" id="stmt-file" accept=".csv,text/csv,application/pdf,.pdf,.json,application/json" hidden></label>
         <button type="button" class="btn ai" id="stmt-ai" disabled>✦ ${t("readWithAI")}</button>
+        <button type="button" class="btn span2" data-acctemplate="${esc(acc.id)}">📋 ${t("templateBtn")}</button>
       </div>
+      <p class="muted small">${t("templateHelp2")}</p>
       <p class="muted small" id="stmt-info">${t("stmtHelp")}</p>
       <div id="stmt-out"></div>
     </div>
@@ -1184,6 +1184,16 @@ function setupStatement(acc) {
     const file = e.target.files?.[0];
     if (!file) return;
     btn.disabled = true; out.innerHTML = ""; pdf = null;
+    // JSON rempli par une IA à partir du modèle
+    if (/\.json$/i.test(file.name) || /json/.test(file.type)) {
+      try {
+        const data = JSON.parse(await file.text());
+        if (data?.type !== "aa-import") { info.textContent = t("jsonUnknown"); return; }
+        showJsonImport(acc, data, file.name);
+        info.textContent = file.name;
+      } catch { info.textContent = t("jsonUnknown"); }
+      return;
+    }
     // CSV de courtier (Revolut) : lu directement sur le téléphone, sans IA
     if (/\.csv$/i.test(file.name) || /csv/.test(file.type)) {
       try {
@@ -1501,7 +1511,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("#share-app")) { e.preventDefault(); openShare(); return; }
   if (e.target.closest("[data-term-close]")) { $("#term-dlg")?.close(); return; }
   if (e.target.closest("[data-term-guide]")) { $("#term-dlg")?.close(); document.querySelectorAll("dialog[open]").forEach((d) => d.close()); view.tab = "guide"; render(); window.scrollTo(0, 0); return; }
-  const el = e.target.closest("[data-tab],[data-open],[data-close],#refresh,#add-btn,#ai-portfolio,#export,#template,#purge,#reset-rules");
+  const el = e.target.closest("[data-tab],[data-open],[data-close],#refresh,#add-btn,#ai-portfolio,#export,[data-acctemplate],#purge,#reset-rules");
   if (!el) return;
   if (el.dataset.tab) { e.preventDefault(); el.closest("dialog")?.close(); view.tab = el.dataset.tab; render(); return; }
   if (el.dataset.open) { openDetail(el.dataset.open); return; }
@@ -1509,7 +1519,7 @@ document.addEventListener("click", (e) => {
   if (el.id === "refresh") refreshAll(true); // force les cours ; les actus gardent leur cache
   if (el.id === "add-btn") openAdd();
   if (el.id === "ai-portfolio") runAIPortfolio();
-  if (el.id === "template") shareJSON("action-advisor-modele.json", JSON.stringify(importTemplate(), null, 2));
+  if (el.dataset.acctemplate) { const a = accounts().find((x) => x.id === el.dataset.acctemplate); if (a) shareJSON("action-advisor-modele.json", JSON.stringify(accountTemplate(a), null, 2)); }
   if (el.id === "export") shareJSON(`action-advisor-${today()}.json`, exportJSON());
 });
 
@@ -1560,6 +1570,45 @@ function importTemplate() {
       { account: "Mon courtier", date: "2025-03-27", kind: "DIV", amount: 0.31, currency: "USD" },
       { account: "Mon courtier", date: "2025-07-01", kind: "WD", amount: -200, currency: "EUR" },
     ],
+  };
+}
+
+// modèle pour UN compte (depuis sa fiche) : tout est déjà rattaché à ce compte
+function accountTemplate(acc) {
+  const tp = importTemplate(), name = acc.name || t("mainAccount"), sv = isSavings(acc);
+  const swap = (x) => ({ ...x, account: name });
+  tp._instructions_pour_IA = tp._instructions_pour_IA.map((l) => l.startsWith("accounts :")
+    ? `accounts : un seul compte, « ${name} » (${sv ? "compte d'épargne : uniquement de l'argent, pas de transactions ni d'assets" : "compte titres"}). Garde ce nom exact partout dans "account".`
+    : l);
+  tp.accounts = [{ name, type: sv ? "savings" : "broker" }];
+  if (sv) { tp.assets = []; tp.transactions = []; }
+  else tp.transactions = tp.transactions.map(swap);
+  tp.cashFlows = tp.cashFlows.map(swap);
+  if (sv) tp.cashFlows = [{ account: name, date: "2025-01-10", kind: "DEP", amount: 1000, currency: "EUR" }, { account: name, date: "2025-12-31", kind: "DIV", amount: 25, currency: "EUR" }];
+  return tp;
+}
+
+// fichier JSON rempli par une IA, importé depuis la fiche d'un compte : tout va dans CE compte
+function showJsonImport(acc, data, fname) {
+  const name = acc.name || "";
+  const tx = (data.transactions || []).map((x) => ({ ...x, account: name }));
+  const fl = (data.cashFlows || []).map((x) => ({ ...x, account: name }));
+  $("#stmt-out").innerHTML = `<div class="stmt-res">
+    <p class="small"><b>JSON</b> · ${esc(fname)}</p>
+    <p class="small">${t("csvCounts", { tx: tx.length, f: fl.length })}</p>
+    <label class="check"><input type="checkbox" id="json-replace"> ${t("jsonReplace", { a: esc(accName(acc)) })}</label>
+    <button type="button" class="btn primary" id="json-apply">${t("jsonApply")}</button>
+  </div>`;
+  $("#json-apply").onclick = () => {
+    const replace = $("#json-replace").checked;
+    if (replace && !confirm(t("csvConfirm", { a: accName(acc) }))) return;
+    try {
+      const file = { type: "aa-import", accounts: [{ name, type: isSavings(acc) ? "savings" : "broker", ...(replace ? { replace: true } : {}) }], assets: data.assets || [], transactions: tx, cashFlows: fl };
+      const res = importJSON(JSON.stringify(file));
+      toast(t("mergedImported", { tx: res.tx, f: res.flows }), "good");
+      openAccount(acc.id);
+      refreshAll().catch(() => {});
+    } catch (err) { toast(err.message, "bad"); }
   };
 }
 
