@@ -1,5 +1,5 @@
 import { getState, update, onChange, uid, upsertAsset, computePositions, exportJSON, importJSON, purgeCache, DEFAULT_SETTINGS, AI_MODELS, aiMissing } from "./store.js";
-import { searchSymbols, getCandles, getNews, cachedCandles, cachedNews, getFx, cachedFx, dataReady, getSeries, PERIODS, getFxSeries, cachedFxSeries, getWeekly, cachedWeekly } from "./data.js";
+import { searchSymbols, getCandles, getNews, cachedCandles, cachedNews, getFx, cachedFx, dataReady, getSeries, PERIODS, getFxSeries, cachedFxSeries, getWeekly, cachedWeekly, extendedPrice } from "./data.js";
 import { portfolioHistory, summarize } from "./history.js";
 import { advise, ACTIONS } from "./advisor.js";
 import { scoreHeadline } from "./sentiment.js";
@@ -52,6 +52,8 @@ async function loadAsset(asset, force = false) {
   try {
     res = await getCandles(asset, { force });
     if (res.error) loadErrors[asset.id] = res.error; else delete loadErrors[asset.id];
+    // cours hors séance (actions US) : la journée en 5 min, gardée 5 min en cache, sert aussi à la courbe 1J
+    if (!asset.manual) await getSeries(getState().assets[asset.id] || asset, "1D").catch(() => {});
   } catch (e) {
     loadErrors[asset.id] = e.message;
     throw e;
@@ -144,7 +146,7 @@ function compute() {
     const position = positions[id]?.qty > 0 ? positions[id] : null;
     const fx = cachedFx(asset.currency, st.baseCurrency);
     if (fx == null) missingFx = true;
-    const price = candles?.length ? candles[candles.length - 1].close : null;
+    const price = extendedPrice(asset) ?? (candles?.length ? candles[candles.length - 1].close : null);
     if (position && price != null) {
       totalBase += position.qty * price * (fx ?? 1);
       investedBase += position.cost * (fx ?? 1);

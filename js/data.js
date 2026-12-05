@@ -158,6 +158,7 @@ async function yahooCandles(asset) {
   // le dernier cours connu (séance en cours) remplace la clôture du jour
   const live = res.meta?.regularMarketPrice;
   if (live && candles.length) candles[candles.length - 1].close = live;
+  if (res.meta?.regularMarketTime) cacheSet(`mt:${asset.id}`, res.meta.regularMarketTime * 1000); // heure du dernier cours de séance
   // Londres (GBp), Johannesburg (ZAc), Tel-Aviv (ILA) cotent en centièmes : on convertit en unités
   let currency = res.meta?.currency;
   const SUB = { GBp: "GBP", GBX: "GBP", ZAc: "ZAR", ILA: "ILS" };
@@ -337,6 +338,15 @@ export async function getFxSeries(from, to) {
   }
 }
 export const cachedFxSeries = (from, to) => (from === to ? null : cacheGet(`fxs:${from}/${to}`, null)?.v ?? null);
+// Cours hors séance (pré-marché / après-Bourse, comme Revolut) s'il est plus récent que le dernier cours de séance.
+// Sert à valoriser le portefeuille ; les conseils, eux, restent calculés sur les cours de séance.
+export function extendedPrice(asset) {
+  if (!asset || asset.manual || providerOf(asset) !== "yahoo") return null;
+  const last = cacheGet(`series:${asset.id}:1D`, 30 * 60000)?.v?.points?.at(-1);
+  const mt = cacheGet(`mt:${asset.id}`, null)?.v;
+  return last && mt && last.t > mt + 60000 ? last.close : null;
+}
+
 export function cachedFx(from, to) {
   if (!from || !to || from === to) return 1;
   return cacheGet(`fx:${from}/${to}`, null)?.v ?? null;
@@ -347,8 +357,9 @@ export function cachedFx(from, to) {
 // 1J, 1S, 5A et Tout sont chargés à la demande puis mis en cache.
 export const PERIODS = ["1D", "1W", "1M", "6M", "1Y", "5Y", "ALL"];
 const SPEC = {
-  "1D": { yr: "1d", yi: "5m", ti: "5min", tn: 100, ttl: 5, intraday: true },
-  "1W": { yr: "5d", yi: "15m", ti: "15min", tn: 160, ttl: 15, intraday: true },
+  // pp : avec les cotations hors séance (pré-marché 10 h → 15 h 30 et après-Bourse 22 h → 2 h, heure de Paris, actions US)
+  "1D": { yr: "1d", yi: "5m", ti: "5min", tn: 100, ttl: 5, intraday: true, pp: true },
+  "1W": { yr: "5d", yi: "15m", ti: "15min", tn: 160, ttl: 15, intraday: true, pp: true },
   "1M": { yr: "1mo", yi: "60m", ti: "1h", tn: 180, ttl: 60, intraday: true, hourly: true },
   "5Y": { yr: "5y", yi: "1wk", ti: "1week", tn: 262, ttl: 1440 },
   ALL: { yr: "max", yi: "1mo", ti: "1month", tn: 600, ttl: 1440 },
@@ -379,7 +390,7 @@ export async function getSeries(asset, period) {
   let points = [], base = null;
   try {
     if (providerOf(asset) === "yahoo") {
-      const j = await yahoo(`/v8/finance/chart/${encodeURIComponent(asset.symbol)}`, { range: sp.yr, interval: sp.yi });
+      const j = await yahoo(`/v8/finance/chart/${encodeURIComponent(asset.symbol)}`, { range: sp.yr, interval: sp.yi, ...(sp.pp ? { includePrePost: "true" } : {}) });
       const res = j.chart?.result?.[0];
       const closes = res?.indicators?.quote?.[0]?.close || [];
       const SUB = { GBp: 100, GBX: 100, ZAc: 100, ILA: 100 };
@@ -388,7 +399,7 @@ export async function getSeries(asset, period) {
       if (period === "1D" && res?.meta?.chartPreviousClose) base = res.meta.chartPreviousClose / div; // variation vs clôture de la veille
       // marché pas encore ouvert aujourd'hui (nuit, week-end) : on montre la DERNIÈRE séance complète
       if (period === "1D" && points.length < 2) {
-        const j5 = await yahoo(`/v8/finance/chart/${encodeURIComponent(asset.symbol)}`, { range: "5d", interval: "5m" });
+        const j5 = await yahoo(`/v8/finance/chart/${encodeURIComponent(asset.symbol)}`, { range: "5d", interval: "5m", includePrePost: "true" });
         const r5 = j5.chart?.result?.[0];
         const c5 = r5?.indicators?.quote?.[0]?.close || [];
         const off = (r5?.meta?.gmtoffset || 0) * 1000;

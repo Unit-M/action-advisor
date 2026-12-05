@@ -1,5 +1,5 @@
 // Service worker : l'application s'ouvre même hors ligne (avec les dernières données en cache).
-const VERSION = "aa-v49";
+const VERSION = "aa-v50";
 const SHELL = [
   "./",
   "./index.html",
