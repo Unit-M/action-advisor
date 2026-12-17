@@ -21,6 +21,9 @@ const money = (x, cur = "EUR") => {
 const pctTxt = (x) => (x == null || !isFinite(x) ? "—" : (x >= 0 ? "+" : "") + num(x * 100, 1) + " %");
 const tone = (x) => (x > 0 ? "good" : x < 0 ? "bad" : "neutral");
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const txKeyT = (x) => x.date + (x.time || "");
+const txMs = (x) => Date.parse(`${x.date}T${x.time || "12:00"}:00`); // heure locale du téléphone
 const ago = (ts) => {
   const m = Math.round((Date.now() - ts) / 60000);
   if (m < 1) return t("now");
@@ -826,7 +829,10 @@ async function drawChart(r) {
   const txs = visibleTx().filter((x) => x.assetId === r.asset.id && x.date >= firstDay);
   const txAt = {};
   for (const x of txs) {
-    let i = pts.findIndex((p) => dayOf(p.t) >= x.date);
+    // courbes 1J / 1S / 1M : si l'heure est connue, le point se place au bon moment de la journée
+    const ms = series.intraday && x.time ? txMs(x) : null;
+    let i = ms != null ? pts.findIndex((p) => p.t >= ms) : pts.findIndex((p) => dayOf(p.t) >= x.date);
+    if (ms != null && i > 0 && ms - pts[i - 1].t < pts[i].t - ms) i--; // point le plus proche
     if (i < 0) i = n - 1;
     (txAt[i] ||= []).push(x);
   }
@@ -892,7 +898,7 @@ function openDetail(id, data = compute(), silent = false) {
   const r = data.rows.find((x) => x.id === id) || { id, asset: s.assets[id], fx: 1, a: advise({ settings: s.settings }), candles: s.assets[id] ? cachedCandles(s.assets[id]) : null };
   if (!r.asset) { view.detail = null; return; }
   const a = r.a, ind = a.ind || {}, cur = r.asset.currency;
-  const tx = visibleTx().filter((x) => x.assetId === id).sort((x, y) => (x.date < y.date ? 1 : -1));
+  const tx = visibleTx().filter((x) => x.assetId === id).sort((x, y) => (txKeyT(x) < txKeyT(y) ? 1 : -1));
   const alert = s.alerts[id] || {};
   const news = cachedNews(r.asset).slice(0, 8);
   const dlg = $("#detail");
@@ -972,7 +978,7 @@ function openDetail(id, data = compute(), silent = false) {
       <h3>${t("transactions")}</h3>
       <div class="actions"><button class="btn good" data-tx="BUY">${t("buyBtn")}</button><button class="btn bad" data-tx="SELL" ${r.position ? "" : "disabled"}>${t("sellBtn")}</button>
         ${s.watch.includes(id) ? `<button class="btn" id="unwatch">${t("unwatch")}</button>` : r.position ? "" : `<button class="btn" id="watch">${t("watch")}</button>`}</div>
-      <ul class="tx">${tx.map((x) => `<li><span class="${x.type === "BUY" ? "good" : "bad"}">${x.type === "BUY" ? t("buy") : t("sell")}</span> ${x.date} · ${qtyTxt(x.qty)} × ${money(x.price, cur)}${x.fees ? ` (+${money(x.fees, cur)} ${t("fees")})` : ""}
+      <ul class="tx">${tx.map((x) => `<li><span class="${x.type === "BUY" ? "good" : "bad"}">${x.type === "BUY" ? t("buy") : t("sell")}</span> ${x.date}${x.time ? " " + x.time : ""} · ${qtyTxt(x.qty)} × ${money(x.price, cur)}${x.fees ? ` (+${money(x.fees, cur)} ${t("fees")})` : ""}
         <button class="link" data-deltx="${esc(x.id)}">${t("delete")}</button></li>`).join("") || `<li class="muted">${t("none")}</li>`}</ul>
     </section>
   </div>`;
@@ -1112,7 +1118,7 @@ function openAccount(accId) {
         <span class="logo" style="--h:${isSavings(a) ? 45 : 140}" aria-hidden="true"><i>${isSavings(a) ? "🐷" : "📈"}</i></span>
         <span class="amain"><b>${esc(accName(a))}</b><span class="muted small">${t(isSavings(a) ? "typeSavings" : "typeBroker")}</span></span>
         <b>${money(accCash(a), base)}</b><span class="muted">›</span></button></li>`).join("")}</ul>
-      <button type="button" class="btn" data-newacc>${t("addAccount")}</button>
+      <div class="actions"><button type="button" class="btn" data-history="all">📜 ${t("historyTitle")}</button><button type="button" class="btn" data-newacc>${t("addAccount")}</button></div>
     </div>`;
     if (!dlg.open) dlg.showModal();
     return;
@@ -1123,7 +1129,8 @@ function openAccount(accId) {
   const kindLabel = { DEP: t("flowDep"), WD: t("flowWd"), DIV: t("flowDiv") };
   dlg.innerHTML = `<div class="sheet">
     <header><button class="close" data-close aria-label="${t("close")}">✕</button><h2>${sv ? "🐷" : "📈"} ${esc(accName(acc))}</h2></header>
-    <button type="button" class="link small" data-accopen="all">‹ ${t("accountsTitle")}</button>
+    <div class="sheet-links"><button type="button" class="link small" data-accopen="all">‹ ${t("accountsTitle")}</button>
+      <button type="button" class="link small" data-history="${esc(acc.id)}">📜 ${t("historyTitle")}</button></div>
     <div class="autocash big"><span>${t(sv ? "balance" : "availableCash")}</span><b class="${cc && cc.total < 0 ? "bad" : ""}">${money(cc ? cc.total : Number(acc.cash) || 0, base)}</b>
       ${cc && Object.keys(cc.byCur).some((c) => c !== base) ? `<span class="muted small">(${Object.entries(cc.byCur).map(([c, v]) => money(v, c)).join(" + ")})</span>` : ""}
       <p class="muted small">${cc ? t(cc.total < 0 ? "cashNegative" : sv ? "savingsAuto" : "cashAuto") + (cc.missingFx ? " " + t("cashFxMissing") : "") : t(sv ? "savingsManual" : "cashManual")}</p></div>
@@ -1312,6 +1319,71 @@ function showStatement(acc, r) {
   };
 }
 
+// ---------- toutes les opérations : achats, ventes, versements, retraits, dividendes — filtrables par compte ----------
+let hist = { acc: "all", kind: "all" };
+function openHistory(accId) {
+  if (accId) hist.acc = accId;
+  if (hist.acc !== "all" && !accounts().some((a) => a.id === hist.acc)) hist.acc = "all";
+  const dlg = $("#add"), s = getState(), base = s.settings.baseCurrency;
+  const inAcc = (id) => hist.acc === "all" || id === hist.acc;
+  const fx = (c) => cachedFx(c, base) ?? 1;
+  const items = [];
+  if (hist.kind !== "money") for (const x of s.transactions) {
+    if (!inAcc(acctOf(x))) continue;
+    const a = s.assets[x.assetId], cur = a?.currency || base, amt = x.qty * x.price + (x.type === "BUY" ? 1 : -1) * (Number(x.fees) || 0);
+    items.push({ k: txKeyT(x), date: x.date, time: x.time, acc: acctOf(x), tx: x, a, cur, amt, base: amt * fx(cur) });
+  }
+  if (hist.kind !== "trades") for (const f of s.cashFlows || []) {
+    if (!inAcc(f.accountId)) continue;
+    items.push({ k: f.date, date: f.date, acc: f.accountId, fl: f, cur: f.currency, amt: f.amount, base: f.amount * fx(f.currency) });
+  }
+  items.sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0));
+  const sum = (pred) => items.filter(pred).reduce((n, x) => n + x.base, 0);
+  const tot = {
+    dep: sum((x) => x.fl && x.fl.kind !== "DIV"),
+    div: sum((x) => x.fl && x.fl.kind === "DIV"),
+    buy: sum((x) => x.tx?.type === "BUY"),
+    sell: sum((x) => x.tx?.type === "SELL"),
+  };
+  const kindLabel = { DEP: t("flowDep"), WD: t("flowWd"), DIV: t("flowDiv") };
+  const chip = (attr, id, label, on) => `<button type="button" class="period ${on ? "active" : ""}" ${attr}="${esc(id)}">${esc(label)}</button>`;
+  const month = (d) => new Date(d + "T12:00:00").toLocaleDateString(locale(), { month: "long", year: "numeric" });
+  let lastM = "";
+  const rows = items.map((x) => {
+    const m = month(x.date), head = m !== lastM ? `<li class="hmonth">${esc(m)}</li>` : "";
+    lastM = m;
+    const when = `${new Date(x.date + "T12:00:00").toLocaleDateString(locale(), { day: "numeric", month: "short" })}${x.time ? " · " + x.time : ""}`;
+    const accTxt = hist.acc === "all" ? ` · ${esc(accName(accounts().find((a) => a.id === x.acc)))}` : "";
+    if (x.tx) {
+      const b = x.tx.type === "BUY";
+      return `${head}<li class="hrow" data-open="${esc(x.tx.assetId)}">
+        <span class="hico ${b ? "buy" : "sell"}">${b ? "↓" : "↑"}</span>
+        <span class="hmain"><b>${b ? t("buy") : t("sell")} ${esc(x.a?.symbol || "?")}</b><span class="muted small">${qtyTxt(x.tx.qty)} × ${money(x.tx.price, x.cur)}${x.tx.fees ? ` · ${t("fees")} ${money(x.tx.fees, x.cur)}` : ""}</span>
+          <span class="muted small">${when}${accTxt}</span></span>
+        <b class="${b ? "" : "good"}">${b ? "−" : "+"}${money(Math.abs(x.amt), x.cur)}</b></li>`;
+    }
+    const f = x.fl;
+    return `${head}<li class="hrow">
+      <span class="hico money">${f.kind === "DIV" ? "%" : f.amount < 0 ? "↗" : "↘"}</span>
+      <span class="hmain"><b>${esc(kindLabel[f.kind] || f.kind)}</b>${f.note ? `<span class="muted small">${esc(f.note)}</span>` : ""}
+        <span class="muted small">${when}${accTxt}</span></span>
+      <b class="${f.amount < 0 ? "bad" : "good"}">${f.amount < 0 ? "" : "+"}${money(f.amount, f.currency)}</b></li>`;
+  }).join("");
+  dlg.innerHTML = `<div class="sheet">
+    <header><button class="close" data-close aria-label="${t("close")}">✕</button><h2>📜 ${t("historyTitle")}</h2></header>
+    <button type="button" class="link small" data-accopen="all">‹ ${t("accountsTitle")}</button>
+    <div class="accfilter">${chip("data-hacc", "all", t("allAccounts"), hist.acc === "all")}${accounts().map((a) => chip("data-hacc", a.id, accName(a), hist.acc === a.id)).join("")}</div>
+    <div class="accfilter">${chip("data-hkind", "all", t("histAll"), hist.kind === "all")}${chip("data-hkind", "trades", t("histTrades"), hist.kind === "trades")}${chip("data-hkind", "money", t("histMoney"), hist.kind === "money")}</div>
+    <div class="grid2 htot">
+      ${hist.kind !== "trades" ? `<div class="kpi"><span>${t("netDeposits")}</span><b>${money(tot.dep, base)}</b></div><div class="kpi"><span>${t("flowDiv")}</span><b class="good">${money(tot.div, base)}</b></div>` : ""}
+      ${hist.kind !== "money" ? `<div class="kpi"><span>${t("histBuys")}</span><b>${money(tot.buy, base)}</b></div><div class="kpi"><span>${t("histSells")}</span><b>${money(tot.sell, base)}</b></div>` : ""}
+    </div>
+    <p class="muted small">${t("histCount", { n: items.length })}</p>
+    <ul class="hist">${rows || `<li class="muted">${t("none")}</li>`}</ul>
+  </div>`;
+  if (!dlg.open) dlg.showModal();
+}
+
 // nouveau compte : nom + type, puis OK
 function openNewAccount() {
   const dlg = $("#add");
@@ -1450,7 +1522,8 @@ function openTxForm(asset, type, a = null) {
       <label>${t("quantity")}<input name="qty" type="number" step="any" min="0" required value="${suggestedQty}" ${type === "SELL" && pos ? `max="${pos.qty}"` : ""}></label>
       <label>${t("unitPrice", { c: esc(asset.currency || "") })}<input name="price" type="number" step="any" min="0" required value="${last ?? ""}"></label>
       <label>${t("feesLabel")}<input name="fees" type="number" step="any" min="0" value="0"></label>
-      <label>${t("date")}<input name="date" type="date" required value="${today()}"></label>
+      <div class="inline-row"><label>${t("date")}<input name="date" type="date" required value="${today()}"></label>
+        <label>${t("timeOpt")}<input name="time" type="time" value="${nowHM()}"></label></div>
       ${brokers().length > 1 ? `<label>${t("account")}<select name="account">${brokers().map((a) => `<option value="${esc(a.id)}" ${a.id === defAcc ? "selected" : ""}>${esc(accName(a))}</option>`).join("")}</select></label>` : ""}
       <label class="check" id="cash-check" ${isTracked(defAcc) ? "hidden" : ""}><input name="cash" type="checkbox" checked> ${t("updateCash")}</label>
       <p class="muted small" id="cash-auto" ${isTracked(defAcc) ? "" : "hidden"}>${t("cashAutoTx")}</p>
@@ -1464,6 +1537,7 @@ function openTxForm(asset, type, a = null) {
     const f = new FormData(e.target);
     const acc = f.get("account") || defAcc;
     const tr = { id: uid(), assetId: asset.id, accountId: acc, type, qty: +f.get("qty"), price: +f.get("price"), fees: +f.get("fees") || 0, date: f.get("date") };
+    if (/^\d{2}:\d{2}$/.test(f.get("time") || "")) tr.time = f.get("time");
     if (!(tr.qty > 0) || !(tr.price > 0)) { toast(t("qtyPriceRequired"), "bad"); return; }
     if (type === "SELL") {
       // quantité détenue à la date de la vente ET aujourd'hui (une vente antidatée ne peut pas vendre des titres achetés après)
@@ -1499,6 +1573,12 @@ document.addEventListener("click", (e) => {
   const ao = e.target.closest("[data-accopen]");
   if (ao) { e.preventDefault(); openAccount(ao.dataset.accopen); return; }
   if (e.target.closest("[data-newacc]")) { e.preventDefault(); openNewAccount(); return; }
+  const hb = e.target.closest("[data-history]");
+  if (hb) { e.preventDefault(); openHistory(hb.dataset.history); return; }
+  const hacc = e.target.closest("[data-hacc]");
+  if (hacc) { hist.acc = hacc.dataset.hacc; openHistory(); return; }
+  const hk = e.target.closest("[data-hkind]");
+  if (hk) { hist.kind = hk.dataset.hkind; openHistory(); return; }
   const dfl = e.target.closest("[data-delflow]");
   if (dfl) { const acc = dfl.dataset.flowacc; update((s) => { s.cashFlows = s.cashFlows.filter((f) => f.id !== dfl.dataset.delflow); }); openAccount(acc); return; }
   const accb = e.target.closest("[data-acc]");

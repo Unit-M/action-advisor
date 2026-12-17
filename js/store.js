@@ -171,7 +171,7 @@ function mergeImport(s) {
   let nTx = 0, nFl = 0;
   for (const x of s.transactions || []) {
     if (!x.symbol || !x.date || !(+x.qty > 0) || !(+x.price > 0) || !["BUY", "SELL"].includes(x.type)) continue;
-    const tr = { id: uid(), assetId: ensureAsset(String(x.symbol)), accountId: accByName(x.account).id, type: x.type, qty: +x.qty, price: +x.price, fees: +x.fees || 0, date: x.date };
+    const tr = { id: uid(), assetId: ensureAsset(String(x.symbol)), accountId: accByName(x.account).id, type: x.type, qty: +x.qty, price: +x.price, fees: +x.fees || 0, date: x.date, ...(/^\d{2}:\d{2}$/.test(x.time || "") ? { time: x.time } : {}) };
     if (take(haveTx, txKey(tr))) continue;
     state.transactions.push(tr); nTx++;
   }
@@ -241,7 +241,8 @@ export const activeModel = (st) => (st.aiProvider === "openai" ? st.openaiModel 
 
 export function computePositions(transactions, asOf = null) {
   if (asOf) transactions = transactions.filter((t) => t.date <= asOf);
-  const sorted = [...transactions].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const k = (x) => x.date + (x.time || "");
+  const sorted = [...transactions].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0));
   const pos = {};
   for (const t of sorted) {
     const p = (pos[t.assetId] ||= { assetId: t.assetId, qty: 0, cost: 0, realized: 0, firstBuy: null, fees: 0 });

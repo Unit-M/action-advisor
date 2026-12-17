@@ -8,7 +8,8 @@
 // pnl = profit total (hors apports d'argent), cohérent dans les deux cas.
 
 export function portfolioHistory({ transactions, assets, candlesById, fxRate, cashFlows = [], tracked = new Set(), acctOf = (x) => x.accountId }) {
-  const txs = [...transactions].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const k = (x) => x.date + (x.time || "");
+  const txs = [...transactions].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0));
   const flows = [...cashFlows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const firstDates = [txs[0]?.date, flows[0]?.date].filter(Boolean).sort();
   if (!firstDates.length) return [];

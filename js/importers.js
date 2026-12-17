@@ -62,8 +62,15 @@ export async function revolutToImport(text, accountName) {
   const rows = parseCSV(text);
   const head = rows.shift().map((h) => h.trim().toLowerCase());
   const col = (r, name) => r[head.indexOf(name)] ?? "";
+  // date et heure locales (heure du téléphone) à partir de l'horodatage UTC de Revolut
+  const local = (ts) => {
+    const d = new Date(ts);
+    if (isNaN(d)) return { date: ts.slice(0, 10), time: "" };
+    const p = (n) => String(n).padStart(2, "0");
+    return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: /T\d/.test(ts) ? `${p(d.getHours())}:${p(d.getMinutes())}` : "" };
+  };
   const recs = rows.map((r) => ({
-    date: col(r, "date").slice(0, 10),
+    ...local(col(r, "date")),
     ts: col(r, "date"),
     ticker: col(r, "ticker").trim(),
     type: col(r, "type").trim().toUpperCase(),
@@ -109,7 +116,7 @@ export async function revolutToImport(text, accountName) {
     let fee = buy ? r.total - r.qty * px : r.qty * px - r.total;
     if (fee < 0.005) { px = r.total / r.qty; fee = 0; }
     assets[sym] = { symbol: sym, name: sym, currency: r.currency, type: /\./.test(sym) ? "ETF" : "Action" };
-    tx.push({ account: accountName, symbol: sym, type: buy ? "BUY" : "SELL", qty: r.qty, price: px, fees: Math.round(fee * 10000) / 10000, date: r.date });
+    tx.push({ account: accountName, symbol: sym, type: buy ? "BUY" : "SELL", qty: r.qty, price: px, fees: Math.round(fee * 10000) / 10000, date: r.date, ...(r.time ? { time: r.time } : {}) });
     held[sym] = (held[sym] || 0) + (buy ? r.qty : -r.qty);
   }
   for (const x of tx) { x.qty = Math.round(x.qty * 1e8) / 1e8; x.price = Math.round(x.price * 1e8) / 1e8; }
